@@ -143,3 +143,8 @@ th button{background:none;border:0;padding:0 4px;margin:auto}
 }
 .spec{background:#0a1022f7;border:1px solid #46416a;border-radius:8px;padding:5px 0;color:#e1e7ff}
 @media(min-width:681px){.crate{height:171px}.floor{top:-12px}.order{top:20px}.portrait{width:54%}.team .bid{bottom:22px}}
+.matches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr))}
+.matches button{white-space:normal;height:auto;min-height:40px;overflow-wrap:anywhere;padding:7px 9px}
+.stress button{padding:0}
+.stress button:nth-child(30){margin:0}
+@media(max-width:680px){.portrait{max-width:123px}.capacity{margin-top:4px}.team .bid,.team.c1 .bid{gap:3px}.team .bid b{margin:0}.order small{font-size:10px}.order .spec{margin:auto;width:80px}}
