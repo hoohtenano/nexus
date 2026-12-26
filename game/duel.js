@@ -1,0 +1,82 @@
+function exportDuelLog(log     ){return canonical(log)}
+async function importDuelLog(raw       ){
+  if(raw.length>500000)throw Error('Log exceeds 500 KB')
+  const data=JSON.parse(raw)
+  if(data?.schema!==1||data.rules!==rules)throw Error('Incompatible schema or rules')
+  const expected=await record(data.seed,data.players)
+  if(canonical(data)!==canonical(expected))throw Error('Integrity failure. Events, versions or hash differ from replay.')
+  return expected
+}
+const rules='delivery-1.0'
+function canonical(o    )       {
+  if(Array.isArray(o))return '['+o.map(canonical).join(',')+']'
+  if(o&&typeof o==='object')return '{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+canonical(o[k])).join(',')+'}'
+  return JSON.stringify(o)
+}
+function freeze   (x  )  {
+  if(x&&typeof x==='object'&&!Object.isFrozen(x)){
+    Object.values(x).forEach(freeze)
+    Object.freeze(x)
+  }
+  return x
+}
+function stream(key       ){
+  let s=2166136261
+  for(let i=0;i<key.length;i++)s=Math.imul(s^key.charCodeAt(i),16777619)
+  return ()=>{
+    s=s+0x6D2B79F5|0
+    let x=Math.imul(s^s>>>15,1|s)
+    x^=x+Math.imul(x^x>>>7,61|x)
+    return ((x^x>>>14)>>>0)/4294967296
+  }
+}
+function validate(v        ,b        ){
+  if(v.size>v.capacity)return 'Insufficient capacity'
+  if(room(v)<=0)return 'Ceiling at or below cost'
+  if(b===null)return 'Pass'
+  return typeof b==='number'&&Number.isInteger(b)&&b>3*v.size&&b<=v.ceiling?'Eligible':'Invalid price'
+}
+function resolveOrder(views          ,bids      ,priority       ){
+  const reasons=views.map((v,i)=>validate(v,bids[i]))
+  const eligible=[priority,1-priority].filter(i=>reasons[i]==='Eligible')
+  const winner=eligible.sort((a,b)=>Number(bids[a])-Number(bids[b]))[0]??-1
+  const tie=eligible.length===2&&bids[0]===bids[1]
+  if(winner>=0){
+    reasons[winner]=tie?'Seat 1 priority':eligible.length===2?'Lower bid':'Only eligible bid'
+    if(eligible.length===2)reasons[1-winner]=tie?'Lost seat tie':'Higher bid'
+  }
+  return {winner,reasons,tie,profit:winner<0?0:Number(bids[winner])-3*views[0].size}
+}
+const victor=(s         )=>s[0]===s[1]?-1:+(s[1]>s[0])
+                                                
+function simulate(seed       ,players         ,change          ){
+  if(typeof seed!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(seed)||!Array.isArray(players)||players.length!==2||!players.every(x=>typeof x==='string'&&Object.hasOwn(bots,x)))throw Error('Select known bots and a seed of 1–32 letters, digits, _ or -')
+  const rng=stream('orders/'+seed)
+  const orders=Array.from({length:30},()=>({size:1+Math.floor(rng()*5),ceiling:8+Math.floor(rng()*21)}))
+  let totals=[0,0],after=[24,24]
+  const events=Array.from({length:60},(_,index)=>{
+    const priority=Math.floor(index/30),n=index%30,order=orders[n]
+    const before=n?after:[24,24]
+    const views=before.map(capacity=>Object.freeze({...order,capacity,left:30-n}))
+    const bids=players.map((name,i)=>{
+      const v=views[i]
+      if(change?.index===index&&change.side===i)return change.bid
+      if(v.capacity<v.size||room(v)<=0)return null
+      return bots[name].bid(v,stream(seed+'/'+name+'/'+n))
+    })
+    const result=resolveOrder(views,bids,priority)
+    after=before.map((c,i)=>c-(result.winner===i?order.size:0))
+    totals=totals.map((s,i)=>s+(result.winner===i?result.profit:0))
+    return {...order,index,priority,before,bids,...result,after,totals}
+  })
+  const legs=[events[29].totals,totals.map((s,i)=>s-events[29].totals[i])]
+  return freeze({schema:1,rules,seed,players:[...players],versions:players.map(p=>p==='Nexus II'?2:1),events,legs,totals,winner:victor(totals)})
+}
+async function record(seed       ,players         ){
+  const log=simulate(seed,players)
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(log)))
+  return freeze({...log,hash:Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')})
+}
+                                            
+                                      
+                                 

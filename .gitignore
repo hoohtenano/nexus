@@ -1,0 +1,6 @@
+botarena-kit.tar.gz
+requirements.json
+out/
+node_modules/
+*.tar.gz
+browser.log

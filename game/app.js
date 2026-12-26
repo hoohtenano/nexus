@@ -1,0 +1,253 @@
+const $=(s       )=>document.querySelector(s)               
+const value=(id       )=>($(id)                    ).value
+const read=(k       ,d    )=>{try{return JSON.parse(localStorage.getItem('nexus.'+k)??'null')??d}catch{return d}}
+const save=(k       ,d    )=>{try{localStorage.setItem('nexus.'+k,JSON.stringify(d))}catch{}}
+const pages=['Live Arena','Replay Lab','Global League','Strategy Evolution','Developer Hub']
+const marks=['arena','replay','league','evolve','dev']
+let page=0,pos=10,playing=false,timer=0,audioOn=read('sound',false),speed=read('speed',1)
+let log     ,historyList       =[],toastTimer=0,context             
+let leagueSeed='NEXUS-42',count=1,league=roundRobin([leagueSeed]),sortKey='points',asc=false,filterPair         =[]
+let base='NEXUS-42',runs=3,x='Nexus I',y='Nexus II',comparison=compare(seeds(base,runs),x,y),selected=0
+let stressName='Nexus II',stressRival='Oracle',stressBase='LAB',stressN=20
+function seeds(key       ,n       ){return Array.from({length:n},(_,i)=>i?key+'-'+(i+1):key)}
+const pad=(n       )=>String(n).padStart(2,'0')
+const pct=(n       )=>Math.round(100*n)+'%'
+const delta=(n       )=>n>0?'+'+n:String(n)
+const label=(n       )=>'L'+(1+Math.floor(n/30))+' / '+pad(n%30+1)
+const bid=(b    )=>b??'Pass'
+const btn=(id       ,text       ,title='',cls='')=>`<button data-act="${id}" class="${cls}" ${title?'title="'+title+'" aria-label="'+title+'"':''}>${text}</button>`
+const select=(id       ,options      ,v    ,aria=id)=>`<select id="${id}" aria-label="${aria}">${options.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`
+const seedField=(s       )=>`<label>Seed <input id="seed" maxlength="28" value="${s}"></label>`
+function notify(message       ){
+ $('#toast').textContent=message
+ clearTimeout(toastTimer)
+ toastTimer=window.setTimeout(()=>$('#toast').textContent='',4000)
+}
+function beep(){
+ if(!audioOn)return
+ context??=new AudioContext()
+ const osc=context.createOscillator(),gain=context.createGain()
+ osc.frequency.value=log.events[pos]?.winner===0?660:440
+ osc.connect(gain).connect(context.destination)
+ gain.gain.value=.04
+ gain.gain.exponentialRampToValueAtTime(.001,context.currentTime+.13)
+ osc.start();osc.stop(context.currentTime+.14)
+}
+function remember(){
+ historyList=[log,...historyList.filter(h=>h.hash!==log.hash)].slice(0,50)
+ save('history',historyList.map(({players,seed,hash})=>({players,seed,hash})))
+}
+function head(){
+ $('header').innerHTML=`<div class="wrap"><div class="brand"><i></i><div>BOT<span>ARENA</span><small>NEXUS PROTOCOL</small></div></div><nav>${pages.map((p,i)=>btn('page:'+i,icon(marks[i])+p,'',i===page?'active':'')).join('')}</nav>${btn('audio',icon(audioOn?'sound':'mute'),audioOn?'Mute effects':'Enable effects')}</div>`
+}
+function chart(m      ,n       ){
+ const max=Math.max(5,...m.events[n].totals),X=(i       )=>32+(i+1)*10,Y=(v       )=>111-v*96/max
+ return `<svg class="chart" viewBox="0 0 650 137" role="img" aria-label="Cumulative profit, both players">
+ ${[0,.5,1].map(k=>`<path d="M32 ${Y(max*k)}H632" stroke="#283449"/><text x="0" y="${Y(max*k)+4}">${Math.round(max*k)}</text>`).join('')}
+ <path stroke="#7689aa" stroke-dasharray="4 5" d="M332 5v109"/>
+ ${[0,10,20,30,40,50,60].map(i=>`<text x="${X(i-1)-6}" y="133">${i}</text>`).join('')}
+ ${[1,0].map(i=>`<g class="c${i}"><path fill="none" stroke="currentColor" stroke-width="3" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}"/><circle cx="${X(n)}" cy="${Y(m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg>`
+}
+function config(){
+ return `<div class="bar config"><div class="c0">${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="c1">${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span><span class="mono" title="${log.hash}">SHA-256 <strong>${log.hash.slice(0,12)}</strong></span></div>`
+}
+function controls(){
+ return `<div class="controls bar">${btn('reset',icon('reset'),'Restart at order 1 (R)')}${btn('prev',icon('prev'),'Previous order (←)')}${btn('play',icon(playing?'pause':'play'),playing?'Pause (Space)':'Play (Space)','primary')}${btn('next',icon('next'),'Next order (→)')}
+ <strong>Leg ${1+Math.floor(pos/30)}/2</strong><input type="range" aria-label="Jump to order" id="scrub" min="0" max="59" value="${pos}"><b>${pad(pos+1)} / 60</b>${select('speed',['0.5×','1×','2×','4×'],speed+'×','Playback speed')}</div>`
+}
+function side(i       ,e     ){
+ const name=log.players[i]
+ return `<div class="team c${i} ${e.winner===i?'won':''}"><div class="portrait">${mech(name,i,'hero'+i)}</div><div class="readout">
+ <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1>
+ <div class="score">${pad(e.totals[i])} <small>PTS</small></div>
+ <div class="capacity">Capacity <b>${e.after[i]} / 24</b></div><div class="meter"><i style="width:${pct(e.after[i]/24)}"></i></div>
+ </div><div class="bid">BID <strong>${bid(e.bids[i])}</strong> ${e.winner===i?'<b>+'+e.profit+' PTS</b>':''}</div></div>`
+}
+function outcome(e     ){
+ return e.winner<0?'Unclaimed · '+(e.ceiling<=3*e.size?'Ceiling ≤ cost':'No eligible bid'):log.players[e.winner]+' wins · '+e.reasons[e.winner]
+}
+function live(e     ){
+ return config()+`<section class="arena panel">${runway()}${side(0,e)}${side(1,e)}
+ <div class="order"><small>LEG 0${e.priority+1}　 /　 ORDER ${pad(pos%30+1)} OF 30</small>
+ <div class="crate">${cargo()}</div><div class="spec">${['Load','Cost','Ceiling'].map((s,i)=>`<div>${s}<b>${[e.size,e.size*3,e.ceiling][i]}</b></div>`).join('')}</div></div>
+ <div class="result c${e.winner}">${outcome(e)}</div>
+ ${pos===59?`<div class="victory"><small>DUEL COMPLETE</small><h1>${log.winner<0?'Draw':log.players[log.winner]+' wins'}</h1>${log.players.join(' vs ')} · ${log.totals.join(' – ')}<p>Leg 1　${log.legs[0].join(' : ')}　 /　 Leg 2　${log.legs[1].join(' : ')}</p>${btn('page:1','Inspect final order')}${btn('reset','Restart','','primary')}</div>`:''}</section>`+controls()+`<div class="grid"><section class="panel"><h3>${icon('line')}Score progression <span class="spacer"></span>${legend()}</h3>${chart(log,pos)}</section><section class="panel"><h3>${icon('list')}Auction feed<span class="spacer"></span>${btn('page:1','Replay Lab →')}</h3>${log.events.slice(Math.max(0,pos-3),pos+1).reverse().map(f=>btn('turn:'+f.index,`<span>${label(f.index)}</span><b class="c${f.winner}">${log.players[f.winner]??'Unclaimed'}</b><span>${bid(f.bids[0])} / ${bid(f.bids[1])}</span><strong>+${f.profit}</strong>`,'Inspect order','feed')).join('')}</section></div><p class="foot">Lowest valid bid wins · Profit = bid − 3 × load · Seat 1 breaks ties · Capacity resets when seats swap</p>`
+}
+function legend(){return log.players.map((p,i)=>`<span class="c${i}">● ${p}</span>`).join('')}
+function replay(e     ){
+ return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>Seed <b>${log.seed}</b><strong class="mono">${log.hash.slice(0,12)}</strong>${btn('verify',icon('check')+'Verify')}</div>
+ <details><summary>Reproduce from seed and bots</summary>${config()}</details>
+ <section class="panel"><h3>Decision timeline <span class="spacer"></span>Bar height = profit　 /　 ${legend()}</h3><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`<i style="height:${5+f.profit*3}px"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}</section>
+ <div class="grid equal"><section class="panel"><h3>Order ${pad(pos%30+1)} · Leg ${1+e.priority}<span class="spacer"></span>Load ${e.size}　 Cost ${e.size*3}　 Ceiling ${e.ceiling}</h3>
+ ${log.players.map((p,i)=>`<div class="decision c${i}">${mech(p,i,'rep'+i)}<div><b>${p} · Seat ${e.priority===i?1:2} · Bid ${bid(e.bids[i])}</b><p>${e.reasons[i]} · Capacity ${e.before[i]} → ${e.after[i]}</p>${bots[p].insight}</div></div>`).join('')}
+ <h3 class="c${e.winner}">${outcome(e)} ${e.winner>=0?' · '+e.bids[e.winner]+' − '+3*e.size+' = +'+e.profit:''}</h3></section>
+ <section class="panel"><h3>Running score <span class="spacer"></span>${e.totals.join('　/　')}</h3>${chart(log,pos)}<h3>What if? · Opportunity cost</h3>
+ <div class="bar">${select('who',['A · '+log.players[0],'B · '+log.players[1]],(e.winner===1?'B · ':'A · ')+log.players[+(e.winner===1)])}<input id="alt" placeholder="Pass" type="number" aria-label="Alternative bid, blank to pass">${btn('what','Simulate','','primary')}</div><p id="whatResult">Leave blank to pass and reprice future orders. Recorded totals stay fixed.</p></section></div>`
+}
+function leagueView(){
+ const keys=['name','wins','draws','losses','points','avg','total','rate']
+ const rows=league.rows.slice().sort((a,b)=>(asc?1:-1)*(sortKey==='name'?a.name.localeCompare(b.name):(a       )[sortKey]-(b       )[sortKey]))
+ const history=league.matches.filter(m=>filterPair.every(p=>m.players.includes(p)))
+ return `<div class="bar"><h2>Global League</h2><span>${league.matches.length} duels · ${league.matches.length*2} legs</span><span class="spacer"></span>${seedField(leagueSeed)}${select('count',[1,3,5,10],count,'Seed count')} seeds ${btn('league','Run league','','primary')}</div>
+ <div class="grid league"><section class="panel"><h3>${icon('league')}Standings<span class="spacer"></span> Win +3　 Draw +1</h3><table><thead><tr><th>#</th>${keys.map((k,i)=>'<th>'+btn('sort:'+k,['Bot','W','D','L','Pts','Avg','Total','Win %'][i]+(sortKey===k?(asc?' ↑':' ↓'):''),'Sort by '+k)+'</th>').join('')}</tr></thead>
+ <tbody>${rows.map(r=>`<tr><td>${league.rows.indexOf(r)+1}</td><td><div class="identity">${mech(r.name,names.indexOf(r.name)%2,'lg'+names.indexOf(r.name))}${r.name}</div></td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td class="c0"><b>${r.points}</b></td><td>${r.avg.toFixed(1)}</td><td>${r.total}</td><td><div class="rate" style="--rate:${pct(r.rate)}">${pct(r.rate)}</div></td></tr>`).join('')}</tbody></table></section>
+ <section class="panel"><h3>Head to head <span class="spacer"></span>Row wins</h3><div class="matrix"><i></i>${names.map((_,i)=>'<span>'+(i+1)+'</span>').join('')}
+ ${names.map((a,i)=>`<span>${i+1} ${a}</span>`+names.map((b,j)=>{
+ if(i===j)return '<span>–</span>'
+ const ms=league.matches.filter(m=>m.players.includes(a)&&m.players.includes(b))
+ const diff=sum(ms.map(m=>m.winner<0?0:m.players[m.winner]===a?1:-1))
+ return btn('pair:'+i+','+j,ms.filter(m=>m.players[m.winner]===a).length+'',a+' vs '+b+' · Open history',diff>0?'good':diff<0?'bad':'')
+ }).join('')).join('')}</div><p><span class="c0">● Winning record</span>　<span class="c1">● Losing</span>　● Even</p><p>Select a cell to inspect its duels.</p></section></div>
+ <section class="panel"><h3>Match history · ${filterPair.join(' vs ')||'All pairs'} ${filterPair.length?btn('clear','Show all'):''}</h3><div class="matches">${history.map(m=>btn('match:'+league.matches.indexOf(m),m.players.join(' vs ')+'　'+m.totals.join(' – ')+'　'+m.seed+' ↗')).join('')}</div></section>`
+}
+function evolve(){
+ const {results,rivals,pairs,changes}=comparison
+ const chosen=changes[selected]
+ const perf=(title       ,ms          )=>{
+ const values=[0,1].map(i=>sum(ms.map(p=>p[i].totals[0])))
+ return `<div class="perf"><b>${title}</b><div>${values.map((v,i)=>`<div class="c${i}"><i style="width:${82*v/Math.max(1,...values)}%"></i> ${v}</div>`).join('')}</div><strong>${delta(values[1]-values[0])}</strong></div>`
+ }
+ return `<div class="bar"><h2>Strategy Evolution</h2>${select('x',names,x,'Version X')} → ${select('y',names,y,'Version Y')}<span class="spacer"></span>${seedField(base)}${select('runs',[1,3,5,10],runs,'Seeds')} seeds ${btn('compare','Compare','','primary')}</div>
+ <section class="panel"><h3>Paired results · ${pairs.length} duels each · identical orders and seats<span class="spacer"></span>Y − X <strong class="c0">${delta(results[1].total-results[0].total)} pts　${delta(Math.round(100*(results[1].rate-results[0].rate)))} pp</strong></h3>
+ <div class="grid equal">${results.map((r,i)=>`<div class="summary c${i}">${mech([x,y][i],i,'ver'+i)}<div><small>VERSION ${i?'Y':'X'}</small><h2>${[x,y][i]}</h2></div>${['Profit','Wins','Pts/unit','Used'].map((k,j)=>`<div>${k}<b>${[r.total,pct(r.rate),r.eff.toFixed(2),pct(r.util)][j]}</b></div>`).join('')}</div>`).join('')}</div></section>
+ <div class="grid equal"><section class="panel"><h3>Profit by opponent</h3>${rivals.map(r=>perf(r,pairs.filter(p=>p[0].players[1]===r))).join('')}<h3>Profit by seed</h3>${seeds(base,runs).map(s=>perf(s,pairs.filter(p=>p[0].seed===s))).join('')}</section>
+ <section class="panel"><h3>${changes.length} changed orders<span class="spacer"></span><span class="c0">${changes.filter(c=>c.d>0).length} improved</span> <span class="c1">${changes.filter(c=>c.d<0).length} regressed</span></h3>
+ ${chosen?[chosen.e,chosen.f].map((e,i)=>`<p class="c${i}">${btn('inspect:'+i,'Open '+[x,y][i]+' ↗')} Bid ${bid(e.bids[0])} vs ${bid(e.bids[1])} · ${e.reasons[0]} · ${e.winner<0?'Unclaimed':pairs[chosen.p][i].players[e.winner]+' +'+e.profit}</p>`).join(''):'No outcomes changed.'}
+ <div class="changes">${changes.map((c,i)=>btn('change:'+i,`<span>${label(c.i)}</span>${pairs[c.p][0].players[1]} · ${pairs[c.p][0].seed}<b>${gain(c.e)} → ${gain(c.f)}</b><strong class="c${+(c.d<0)}">${delta(c.d)}</strong>`,'Inspect change',selected===i?'chosen':'')).join('')}</div></section></div>`
+}
+function developer(){
+ const ms=seeds(stressBase,stressN).map(s=>simulate(s,[stressName,stressRival]))
+ const r=stats(ms)
+ return `<div class="bar"><h2>Developer Hub</h2><span class="spacer"></span>${rules} · Schema 1 ${btn('verify','Verify replay')}${btn('export','Export JSON','','primary')}<label class="upload">Import JSON<input id="file" type="file" accept=".json"></label></div>
+ <section class="panel"><h3>${log.players.join(' vs ')} · ${log.seed}</h3><p class="mono">${log.hash}</p></section>
+ <div class="grid equal"><section class="panel"><h3>JavaScript bot interface</h3>
+ <p>Add a trusted strategy to src/bots.ts before names is defined. Run node build.mjs and reopen the game. Give each revision a new name.</p>
+ <pre>registerBot('Courier', 'Lean', 'Small loads only',
+  ({size, ceiling, capacity, left}, random) => {
+    const cost = 3 * size
+    if (size > capacity || size > 2) return null
+    return ceiling > cost ? cost + 1 : null
+  })</pre>
+ <p>Frozen view · size 1–5, ceiling 8–28, own capacity 0–24, left 30–1 including now. random() returns a seeded value in [0,1). Submit an integer above cost and at most the ceiling. Pass with null.</p>
+ <h3>Strategy library</h3>${names.map(n=>`<details><summary>${n} · ${bots[n].style}</summary><p>${bots[n].insight}</p></details>`).join('')}</section>
+ <section class="panel"><h3>Seed stress test</h3><div class="bar">${select('stressName',names,stressName)} vs ${select('stressRival',names,stressRival)}${seedField(stressBase)}</div><div class="bar">${select('stressN',[10,20,50,100],stressN)} seeds ${btn('stress','Run test','','primary')}</div>
+ <p>Mean ${r.avg.toFixed(1)} · Worst ${Math.min(...r.scores)} · Best ${Math.max(...r.scores)} · SD ${r.sd.toFixed(1)}</p>
+ <div class="timeline stress">${r.scores.map((v,i)=>btn('stressMatch:'+i,'<i style="height:'+Math.max(2,80*v/Math.max(1,...r.scores))+'px"></i>',ms[i].seed+' · '+v+' pts','c0')).join('')}</div>
+ <h3>Strategy DNA · ${stressName}</h3>${dna(ms).map((v,i)=>`<div class="perf"><span>${['Aggression','Efficiency','Conservation','Selectivity','Adaptation','Consistency'][i]}</span><div class="c0"><i style="width:${pct(v)}"></i></div>${pct(v)}</div>`).join('')}
+ <h3>Mean profit by opponent</h3>${names.filter(p=>p!==stressName).map(p=>p+' '+stats(seeds(stressBase,stressN).map(s=>simulate(s,[stressName,p]))).avg.toFixed(1)).join(' · ')}</section></div>`
+}
+function render(){
+ head()
+ const e=log.events[pos]
+ $('main').innerHTML=[()=>live(e),()=>replay(e),leagueView,evolve,developer][page]()
+}
+function stop(){playing=false;clearTimeout(timer)}
+function step(n       ){
+ pos=Math.max(0,Math.min(59,n))
+ if(pos===59)stop()
+ render()
+}
+function schedule(){
+ clearTimeout(timer)
+ if(playing)timer=window.setTimeout(()=>{step(pos+1);beep();schedule()},1600/speed)
+}
+async function openMatch(m      ,n=0){
+ log=await record(m.seed,m.players);remember();page=1;step(n)
+}
+async function act(action       ){
+ const [key,arg]=action.split(':'),n=Number(arg)
+ if(key==='audio'){audioOn=!audioOn;save('sound',audioOn);beep();head();return}
+ if(key==='dice'){($('#seed')                    ).value=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();return}
+ if(key==='play'){
+   if(playing)stop()
+   else{if(pos===59)pos=0;playing=true;schedule()}
+   render();return
+ }
+ stop()
+ switch(key){
+ case 'page':page=n;window.scrollTo(0,0);break
+ case 'start':log=await record(value('#seed'),[value('#a'),value('#b')]);remember();pos=0;playing=page===0;schedule();break
+ case 'reset':pos=0;break
+ case 'prev':return step(pos-1)
+ case 'next':step(pos+1);beep();return
+ case 'turn':page=1;return step(n)
+ case 'verify':await importDuelLog(exportDuelLog(log));notify('Verified · all 60 events and SHA-256 match');break
+ case 'what':{
+  const side=($('#who')                     ).selectedIndex
+  const alt=value('#alt'),b=alt===''?null:Number(alt)
+  const m=simulate(log.seed,log.players,{index:pos,side,bid:b})
+  const e=m.events[pos]
+  $('#whatResult').textContent='Hypothetical · '+e.reasons[side]+' · '+outcome(e)+' · Final '+m.totals.join(' / ')+' vs recorded '+log.totals.join(' / ')+' · Change '+delta(m.totals[side]-log.totals[side])
+  return
+ }
+ case 'league':{
+  const s=value('#seed'),k=Number(value('#count'))
+  league=roundRobin(seeds(s,k));leagueSeed=s;count=k;filterPair=[];break
+ }
+ case 'sort':asc=arg===sortKey?!asc:arg==='name';sortKey=arg;break
+ case 'pair':filterPair=arg.split(',').map(i=>names[+i]);render();$('.matches').scrollIntoView({block:'center'});return
+ case 'clear':filterPair=[];break
+ case 'match':return openMatch(league.matches[n])
+ case 'compare':{
+  const a=value('#x'),b=value('#y'),s=value('#seed'),k=Number(value('#runs'))
+  if(a===b)throw Error('Choose two different versions')
+  comparison=compare(seeds(s,k),a,b);base=s;runs=k;x=a;y=b;selected=0;break
+ }
+ case 'change':{
+  const scroll=$('.changes').scrollTop;selected=n;render();$('.changes').scrollTop=scroll;return
+ }
+ case 'inspect':{
+  const c=comparison.changes[selected];return openMatch(comparison.pairs[c.p][n],c.i)
+ }
+ case 'stress':{
+  const s=value('#seed')
+  simulate(s,[stressName,stressRival])
+  stressName=value('#stressName');stressRival=value('#stressRival');stressBase=s;stressN=Number(value('#stressN'));break
+ }
+ case 'stressMatch':return openMatch(simulate(seeds(stressBase,stressN)[n],[stressName,stressRival]))
+ case 'export':{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([exportDuelLog(log)],{type:'application/json'}))
+  a.download='duel-'+log.hash.slice(0,12)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return
+ }
+ }
+ render()
+}
+const fail=(err      )=>notify(err.message)
+document.addEventListener('click',ev=>{
+ const button=(ev.target           ).closest('button')
+ if(button)act(button.dataset.act ).catch(fail)
+})
+document.addEventListener('change',async ev=>{
+ const t=ev.target                    
+ try{
+ switch(t.id){
+ case 'speed':speed=parseFloat(t.value);save('speed',speed);schedule();break
+ case 'scrub':stop();step(+t.value);$('#scrub').focus();break
+ case 'history':stop();log=historyList[+t.value];step(0);break
+ case 'file':{
+ const file=t.files?.[0];if(!file)return
+ t.value=''
+ if(file.size>500000)throw Error('File exceeds 500 KB')
+ log=await importDuelLog(await file.text());remember();page=1;step(0);notify('Verified replay imported')
+ }
+ }
+ }catch(err){fail(err         )}
+})
+document.addEventListener('keydown',ev=>{
+ if(page>1||ev.altKey||ev.metaKey||ev.ctrlKey||(ev.target           ).matches('input,select,textarea,summary,button'))return
+ const a=({' ':'play',ArrowLeft:'prev',ArrowRight:'next',r:'reset'}                         )[ev.key]
+ if(a){ev.preventDefault();act(a).catch(fail)}
+})
+async function boot(){
+ log=await record('NEXUS-29',['Nexus II','Chaos'])
+ for(const item of read('history',[]).slice(0,50)){
+  try{
+    const h=await record(item.seed,item.players)
+    if(h.hash===item.hash)historyList.push(h)
+  }catch{}
+ }
+ remember()
+ render()
+}
+boot().catch(fail)

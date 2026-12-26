@@ -1,0 +1,36 @@
+function roundRobin(seeds         ){
+  const matches        =[]
+  for(const seed of seeds)names.forEach((a,i)=>names.slice(i+1).forEach(b=>matches.push(simulate(seed,[a,b]))))
+  const rows=names.map(name=>{
+    const games=matches.filter(m=>m.players.includes(name))
+    const wins=games.filter(m=>m.players[m.winner]===name).length
+    const draws=games.filter(m=>m.winner<0).length
+    const scores=games.map(m=>m.totals[m.players.indexOf(name)])
+    const total=scores.reduce((a,b)=>a+b,0)
+    return {name,wins,draws,losses:games.length-wins-draws,points:3*wins+draws,total,avg:total/games.length,rate:wins/games.length,scores}
+  }).sort((a,b)=>b.points-a.points||b.total-a.total||a.name.localeCompare(b.name,'en'))
+  return {matches,rows}
+}
+const gain=(e     ,i=0)=>e.winner===i?e.profit:0
+const sum=(a         )=>a.reduce((x,y)=>x+y,0)
+function stats(ms        ){
+  const scores=ms.map(m=>m.totals[0]),total=sum(scores),avg=total/ms.length
+  const used=sum(ms.map(m=>48-m.events[29].after[0]-m.events[59].after[0]))
+  return {total,avg,rate:ms.filter(m=>m.winner===0).length/ms.length,util:used/(48*ms.length),eff:total/(used||1),scores,sd:Math.sqrt(sum(scores.map(x=>(x-avg)**2))/ms.length)}
+}
+function compare(seeds         ,x       ,y       ){
+  const rivals=names.filter(n=>![x,y].includes(n)&&['Blitz','Oracle','Titan','Chaos','Quantum'].includes(n)).slice(0,3)
+  const pairs=seeds.flatMap(seed=>rivals.map(r=>[simulate(seed,[x,r]),simulate(seed,[y,r])]))
+  const changes=pairs.flatMap(([a,b],p)=>a.events.flatMap((e,i)=>{
+    const f=b.events[i]
+    return e.winner!==f.winner||e.profit!==f.profit||e.tie!==f.tie?[{p,i,e,f,d:gain(f)-gain(e)}]:[]
+  }))
+  return {rivals,pairs,changes,results:[0,1].map(i=>stats(pairs.map(p=>p[i])))}
+}
+function dna(ms        ){
+  const eligible=ms.flatMap(m=>m.events.filter(e=>e.before[0]>=e.size&&e.ceiling>3*e.size))
+  const offers=eligible.filter(e=>e.bids[0]!=null)
+  const aggression=(es       )=>sum(es.map(e=>(e.ceiling-Number(e.bids[0]))/(e.ceiling-e.size*3)))/(es.length||1)
+  const s=stats(ms)
+  return [aggression(offers),s.eff/25,1-s.util,1-offers.length/(eligible.length||1),Math.abs(aggression(offers.filter(e=>e.index%30<15))-aggression(offers.filter(e=>e.index%30>=15))),Math.max(0,1-s.sd/(s.avg||1))]
+}
