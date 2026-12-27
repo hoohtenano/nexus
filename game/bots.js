@@ -42,3 +42,59 @@ for(let t=1;t<=30;t++){
 registerBot('Nexus I','Static reserve','Prices space at 2 points per unit. Fixed reserve misses late gains.',v=>optimize(v,2*v.size))
 registerBot('Nexus II','Dynamic planner','Uses a 30-step value table to price capacity. Relies on a modeled bid distribution.',v=>optimize(v,V[v.left-1][v.capacity]-V[v.left-1][v.capacity-v.size]))
 const names=Object.keys(bots)
+
+// All estimates use the uniform task distribution, never the actual next order.
+                                                 
+const standard     ={risk:50,space:50,floor:1}
+function settings(input     =standard){
+ const {risk,space,floor}=input
+ if(![risk,space,floor].every(Number.isInteger)||risk<0||risk>100||space<0||space>100||floor<1||floor>25)throw Error('Invalid strategy settings')
+ return {risk,space,floor}
+}
+const roles=['Volume attack','Premium freight','Pressure analyst','Seeded pricing','Reserve defense','Load efficiency','Expected value','Risk control','Hybrid planner']
+const guides=[
+ 'Bids near cost, raising margin on rich loads. Burns capacity fast.',
+ 'Asks a premium for scarce space. Vulnerable to undercuts.',
+ 'Cuts prices after rejected offers. A dry spell can erode margins.',
+ 'Samples two seeded prices and favors the higher when space is tight. Volatile returns.',
+ 'Requires margin per unit until the closing stretch. Can leave space idle.',
+ 'Favors small loads and releases space late. May skip lucrative heavy freight.',
+ 'Maximizes modeled immediate return. Ignores future demand.',
+ 'Buffers reserved space against low margins. Can lose close bids.',
+ 'Combines a dynamic reserve with own fill history. Sensitive to early misses.'
+]
+function decide(name       ,v        ,rng           ,t     ,offers       ,fills       ){
+ const cost=3*v.size,M=room(v),k=names.indexOf(name)
+ const feasible=v.size<=v.capacity&&M>0
+ const pressure=v.left/(v.capacity+v.left), closing=v.left<=5
+ const reserve=feasible?V[v.left-1][v.capacity]-V[v.left-1][v.capacity-v.size]:0
+ const fill=(fills+2)/(offers+4)
+ const ratio=(r       )=>quote(v,Math.min(1,r))
+ let bid    =null,reason='Capacity or ceiling blocked',draws         =[]
+ if(feasible){
+   reason=roles[k]||bots[name].style
+   switch(k){
+    case 0: bid=ratio(closing?.05:.09);break
+    case 1: bid=ratio(.65+.32*pressure);break
+    case 2: bid=ratio(.12+.42*fill+.32*pressure);break
+    case 3: draws=[rng(),rng()];bid=cost+1+Math.floor(M*(pressure>.5?Math.max(...draws):Math.min(...draws)));break
+    case 4: if(closing||M>=v.size*(3+2*pressure))bid=ratio(.49+.22*pressure);break
+    case 5: if(closing||v.size<=2||M>=5*v.size)bid=ratio(.34+.18/v.size);break
+    case 6: bid=optimize(v,0);break
+    case 7: bid=optimize(v,closing?0:2*v.size+pressure);break
+    case 8: bid=optimize(v,reserve)
+      if(bid&&offers>=3)bid=Math.min(v.ceiling,Math.max(cost+1+Math.floor(reserve),bid+Math.round((fill-.5)*M*.42)))
+      break
+    default: bid=bots[name].bid(v,rng)
+   }
+   if(!bid)reason+=' · strategic pass'
+ }
+ const raw=bid
+ if(bid){
+   bid=Math.min(v.ceiling,Math.max(cost+1,bid+Math.round((t.risk-50)*M/125)))
+   if(bid-cost<Math.max(t.floor,reserve*(t.space-50)/25)){bid=null;reason='Margin below threshold'}
+ }
+ const margin=bid?bid-cost:0, chance=bid?1-.91*margin/(M+1):0
+ const round=(x       )=>Math.round(x*1000)/1000
+ return {bid,raw,reason,offers,fills,draws,pressure:round(pressure),reserve:round(reserve),expected:round(margin*chance),lossRisk:bid?round(1-chance):null}
+}

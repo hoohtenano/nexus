@@ -2,8 +2,8 @@ function exportDuelLog(log     ){return canonical(log)}
 async function importDuelLog(raw       ){
   if(raw.length>500000)throw Error('Log exceeds 500 KB')
   const data=JSON.parse(raw)
-  if(data?.schema!==1||data.rules!==rules)throw Error('Incompatible schema or rules')
-  const expected=await record(data.seed,data.players)
+  if(![1,3].includes(data?.schema)||data.rules!==rules)throw Error('Incompatible schema or rules')
+  const expected=await record(data.seed,data.players,data.config,data.schema===1)
   if(canonical(data)!==canonical(expected))throw Error('Integrity failure. Events, versions or hash differ from replay.')
   return expected
 }
@@ -49,7 +49,9 @@ function resolveOrder(views          ,bids      ,priority       ){
 }
 const victor=(s         )=>s[0]===s[1]?-1:+(s[1]>s[0])
                                                 
-function simulate(seed       ,players         ,change          ){
+function simulate(seed       ,players         ,change          ,config       =[],legacy=false){
+  const tuning=[0,1].map(i=>settings(config[i]))
+  let offers=[0,0],fills=[0,0]
   if(typeof seed!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(seed)||!Array.isArray(players)||players.length!==2||!players.every(x=>typeof x==='string'&&Object.hasOwn(bots,x)))throw Error('Select known bots and a seed of 1–32 letters, digits, _ or -')
   const rng=stream('orders/'+seed)
   const orders=Array.from({length:30},()=>({size:1+Math.floor(rng()*5),ceiling:8+Math.floor(rng()*21)}))
@@ -58,22 +60,26 @@ function simulate(seed       ,players         ,change          ){
     const priority=Math.floor(index/30),n=index%30,order=orders[n]
     const before=n?after:[24,24]
     const views=before.map(capacity=>Object.freeze({...order,capacity,left:30-n}))
+    if(!n){offers=[0,0];fills=[0,0]}
+    const trace=players.map((name,i)=>decide(name,views[i],stream(seed+'/'+name+'/'+n),tuning[i],offers[i],fills[i]))
     const bids=players.map((name,i)=>{
       const v=views[i]
       if(change?.index===index&&change.side===i)return change.bid
       if(v.capacity<v.size||room(v)<=0)return null
+      if(!legacy)return trace[i].bid
       return bots[name].bid(v,stream(seed+'/'+name+'/'+n))
     })
     const result=resolveOrder(views,bids,priority)
+    bids.forEach((b,i)=>{if(b!==null)offers[i]++;if(i===result.winner)fills[i]++})
     after=before.map((c,i)=>c-(result.winner===i?order.size:0))
     totals=totals.map((s,i)=>s+(result.winner===i?result.profit:0))
-    return {...order,index,priority,before,bids,...result,after,totals}
+    return {...(legacy?{}:{trace}),...order,index,priority,before,bids,...result,after,totals}
   })
   const legs=[events[29].totals,totals.map((s,i)=>s-events[29].totals[i])]
-  return freeze({schema:1,rules,seed,players:[...players],versions:players.map(p=>p==='Nexus II'?2:1),events,legs,totals,winner:victor(totals)})
+  return freeze({schema:legacy?1:3,...(legacy?{}:{config:tuning}),rules,seed,players:[...players],versions:players.map(p=>legacy?(p==='Nexus II'?2:1):3),events,legs,totals,winner:victor(totals)})
 }
-async function record(seed       ,players         ){
-  const log=simulate(seed,players)
+async function record(seed       ,players         ,config        ,legacy=false){
+  const log=simulate(seed,players,undefined,config,legacy)
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(log)))
   return freeze({...log,hash:Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')})
 }
