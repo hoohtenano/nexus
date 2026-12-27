@@ -1,6 +1,9 @@
 function roundRobin(seeds         ){
   const matches        =[]
   for(const seed of seeds)names.forEach((a,i)=>names.slice(i+1).forEach(b=>matches.push(simulate(seed,[a,b]))))
+  return standings(matches)
+}
+function standings(matches        ){
   const rows=names.map(name=>{
     const games=matches.filter(m=>m.players.includes(name))
     const wins=games.filter(m=>m.players[m.winner]===name).length

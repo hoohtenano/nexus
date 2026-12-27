@@ -108,12 +108,12 @@ function replay(e     ){
  <div class="bar">${select('who',['A · '+log.players[0],'B · '+log.players[1]],(e.winner===1?'B · ':'A · ')+log.players[+(e.winner===1)])}<input id="alt" placeholder="Pass" type="number" aria-label="Alternative bid, blank to pass">${btn('what','Simulate','','primary')}</div><p id="whatResult" role="status">Leave blank to pass and reprice future orders. Recorded totals stay fixed.</p></section></div>`
 }
 function leagueView(){
- const keys=['name','wins','draws','losses','points','avg','total','rate']
+ const keys=['name','wins','draws','losses','points','avg','total','rate','eff','sd']
  const rows=league.rows.slice().sort((a,b)=>(asc?1:-1)*(sortKey==='name'?a.name.localeCompare(b.name):(a       )[sortKey]-(b       )[sortKey]))
  const history=league.matches.filter(m=>filterPair.every(p=>m.players.includes(p)))
- return `<div class="bar"><h2>Global League</h2><span>${league.matches.length} duels · ${league.matches.length*2} legs</span><span class="spacer"></span>${seedField(leagueSeed)}${select('count',[1,3,5,10],count,'Seed count')} seeds ${btn('league','Run league','','primary')}</div>
- <div class="grid league"><section class="panel"><h3>${icon('league')}Standings<span class="spacer"></span> Win +3　 Draw +1</h3><table><thead><tr><th>#</th>${keys.map((k,i)=>'<th>'+btn('sort:'+k,['Bot','W','D','L','Pts','Avg','Total','Win %'][i]+(sortKey===k?(asc?' ↑':' ↓'):''),'Sort by '+k)+'</th>').join('')}</tr></thead>
- <tbody>${rows.map(r=>`<tr><td>${league.rows.indexOf(r)+1}</td><td><div class="identity">${mech(r.name,names.indexOf(r.name)%2,'lg'+names.indexOf(r.name))}${r.name}</div></td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td class="c0"><b>${r.points}</b></td><td>${r.avg.toFixed(1)}</td><td>${r.total}</td><td><div class="rate" style="--rate:${pct(r.rate)}">${pct(r.rate)}</div></td></tr>`).join('')}</tbody></table></section>
+ return `<div class="bar"><h2>Global League</h2>${btn("standings","JSON")}<span>${league.matches.length} duels · ${league.matches.length*2} legs</span><span class="spacer"></span>${seedField(leagueSeed)}${select('count',[1,3,5,10],count,'Seed count')} seeds ${btn('league','Run league','','primary')}</div>
+ <div class="grid league"><section class="panel"><h3>${icon('league')}Standings<span class="spacer"></span> Win +3　 Draw +1</h3><table><thead><tr><th>#</th>${keys.map((k,i)=>'<th>'+btn('sort:'+k,['Bot','W','D','L','Pts','Avg','Total','Win %','P/u','SD'][i]+(sortKey===k?(asc?' ↑':' ↓'):''),'Sort by '+k)+'</th>').join('')}</tr></thead>
+ <tbody>${rows.map(r=>`<tr><td>${league.rows.indexOf(r)+1}</td><td><div class="identity">${mech(r.name,names.indexOf(r.name)%2,'lg'+names.indexOf(r.name))}${r.name}</div></td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td class="c0"><b>${r.points}</b></td><td>${r.avg.toFixed(1)}</td><td>${r.total}</td><td><div class="rate" style="--rate:${pct(r.rate)}">${pct(r.rate)}</div></td><td>${r.eff.toFixed(1)}</td><td>${r.sd.toFixed(1)}</td></tr>`).join('')}</tbody></table></section>
  <section class="panel"><h3>Head to head <span class="spacer"></span>Row wins</h3><div class="matrix"><i></i>${names.map((_,i)=>'<span>'+(i+1)+'</span>').join('')}
  ${names.map((a,i)=>`<span>${i+1} ${a}</span>`+names.map((b,j)=>{
  if(i===j)return '<span>–</span>'
@@ -123,16 +123,38 @@ function leagueView(){
  }).join('')).join('')}</div><p><span class="c0">● Winning record</span>　<span class="c1">● Losing</span>　● Even</p><p>Select a cell to inspect its duels.</p></section></div>
  <section class="panel"><h3>Match history · ${filterPair.join(' vs ')||'All pairs'} ${filterPair.length?btn('clear','Show all'):''}</h3><div class="matches">${history.map(m=>btn('match:'+league.matches.indexOf(m),m.players.join(' vs ')+'　'+m.totals.join(' – ')+'　'+m.seed+' ↗')).join('')}</div></section>`
 }
+                                 
+let library          =[]
+try{library=read('library',[]).slice(0,40).filter((v        )=>names.includes(v.name)).map((v        )=>({name:v.name,t:settings(v.t)}))}catch{}
+let tx=standard,ty=standard,labOpen=false
+function variantNames(){return ['Load version',...library.map((v,i)=>v.name+' #'+(i+1))]}
+function downloadData(name       ,data    ){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([canonical(data)],{type:'application/json'}))
+ a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+function laboratory(){
+ return `<details id="lab" ${labOpen?'open':''}><summary>Strategy Laboratory · Tune & save versions</summary>
+ <div class="grid equal">${[tx,ty].map((t,i)=>`<section class="panel">
+ <h3>${i?'Y':'X'} · ${[x,y][i]} ${select('load'+i,variantNames(),'Load version')}</h3>
+ ${(['risk','space','floor']         ).map((key,j)=>`<label class="tuner">${['Price risk','Space reserve','Min profit'][j]}<input type="range" id="${key+i}" min="${[0,50,1][j]}" max="${[100,100,25][j]}" value="${t[key]}"><b>${t[key]}</b></label>`).join('')}
+ <div class="bar">${btn('save:'+i,'Save version')}${btn('defaults:'+i,'Reset')}${btn('tune:'+i,'JSON')}</div></section>`).join('')}</div>
+ <p>Higher risk raises prices. More reserve rejects bids below a share of future value. Minimum profit skips small margins. Release to retest both versions.</p></details>`
+}
+function recalc(){
+ comparison=compare(seeds(base,runs),x,y,tx,ty);selected=0
+}
 function evolve(){
  const {results,rivals,pairs,changes}=comparison
  const chosen=changes[selected]
  const perf=(title       ,ms          )=>{
  const values=[0,1].map(i=>sum(ms.map(p=>p[i].totals[0])))
- return `<div class="perf"><b>${title}</b><div>${values.map((v,i)=>`<div class="c${i}"><i style="width:${82*v/Math.max(1,...values)}%"></i> ${v}</div>`).join('')}</div><strong>${delta(values[1]-values[0])}</strong></div>`
+ return `<div class="perf">${btn("group:"+pairs.indexOf(ms[0]),title,"Inspect first changed order in "+title)}<div>${values.map((v,i)=>`<div class="c${i}"><i style="width:${82*v/Math.max(1,...values)}%"></i> ${v}</div>`).join('')}</div><strong>${delta(values[1]-values[0])}</strong></div>`
  }
  return `<div class="bar"><h2>Strategy Evolution</h2>${select('x',names,x,'Version X')} → ${select('y',names,y,'Version Y')}<span class="spacer"></span>${seedField(base)}${select('runs',[1,3,5,10],runs,'Seeds')} seeds ${btn('compare','Compare','','primary')}</div>
- <section class="panel"><h3>Paired results · ${pairs.length} duels each · identical orders and seats<span class="spacer"></span>Y − X <strong class="c0">${delta(results[1].total-results[0].total)} pts　${delta(Math.round(100*(results[1].rate-results[0].rate)))} pp</strong></h3>
- <div class="grid equal">${results.map((r,i)=>`<div class="summary c${i}">${mech([x,y][i],i,'ver'+i)}<div><small>VERSION ${i?'Y':'X'}</small><h2>${[x,y][i]}</h2></div>${['Profit','Wins','Pts/unit','Used'].map((k,j)=>`<div>${k}<b>${[r.total,pct(r.rate),r.eff.toFixed(2),pct(r.util)][j]}</b></div>`).join('')}</div>`).join('')}</div></section>
+ ${laboratory()}
+ <section class="panel"><h3>Paired results · ${pairs.length} duels each · identical orders and seats<span class="spacer"></span>Y − X <strong class="c0">${delta(results[1].total-results[0].total)} pts　${delta(Math.round(100*(results[1].rate-results[0].rate)))} pp</strong>${btn("metrics","JSON")}</h3>
+ <div class="grid equal">${results.map((r,i)=>`<div><div class="summary c${i}">${mech([x,y][i],i,'ver'+i)}<div><small>VERSION ${i?'Y':'X'}</small><h2>${[x,y][i]}</h2></div>${['Profit','Wins','Pts/unit','Used'].map((k,j)=>`<div>${k}<b>${[r.total,pct(r.rate),r.eff.toFixed(2),pct(r.util)][j]}</b></div>`).join('')}</div><p>Won ${r.won} · Avg bid ${r.bid?.toFixed(2)??'—'} · Variance ${r.variance.toFixed(1)} · Legs ${r.legs.join(' / ')}</p></div>`).join('')}</div></section>
  <div class="grid equal"><section class="panel"><h3>Profit by opponent</h3>${rivals.map(r=>perf(r,pairs.filter(p=>p[0].players[1]===r))).join('')}<h3>Profit by seed</h3>${seeds(base,runs).map(s=>perf(s,pairs.filter(p=>p[0].seed===s))).join('')}</section>
  <section class="panel"><h3>${changes.length} changed orders<span class="spacer"></span><span class="c0">${changes.filter(c=>c.d>0).length} improved</span> <span class="c1">${changes.filter(c=>c.d<0).length} regressed</span></h3>
  ${chosen?[chosen.e,chosen.f].map((e,i)=>`<p class="c${i}">${btn('inspect:'+i,'Open '+[x,y][i]+' ↗')} Bid ${bid(e.bids[0])} vs ${bid(e.bids[1])} · ${e.reasons[0]} · ${e.winner<0?'Unclaimed':pairs[chosen.p][i].players[e.winner]+' +'+e.profit}</p>`).join(''):'No outcomes changed.'}
@@ -245,18 +267,44 @@ async function act(action       ){
   $('#whatResult').textContent='Hypothetical · '+bid(old.bids[side])+' → '+bid(b)+' · '+outcome(old)+' → '+e.reasons[side]+' · '+outcome(e)+' · Final '+m.totals.join(' / ')+' vs recorded '+log.totals.join(' / ')+' · Δ score '+delta(m.totals[side]-log.totals[side])+' · Δ profit now '+delta(gain(e,side)-gain(old,side))+' · Δ capacity now '+delta(e.after[side]-old.after[side])+' · Later profit '+delta(m.totals[side]-log.totals[side]-gain(e,side)+gain(old,side))+' after repricing from the new state.'
   return
  }
+ case 'standings':return downloadData('league',league)
  case 'league':{
   const s=value('#seed'),k=Number(value('#count'))
-  league=roundRobin(seeds(s,k));leagueSeed=s;count=k;filterPair=[];break
+  const games        =[]
+  const control=$('[data-act="league"]')                     
+  control.disabled=true
+  try{
+    for(const seed of seeds(s,k)){
+     control.textContent='Playing '+(games.length/36+1)+' / '+k
+     await new Promise(resolve=>setTimeout(resolve,10))
+     if(!control.isConnected)return
+     games.push(...roundRobin([seed]).matches)
+    }
+    league=standings(games)
+  }finally{control.disabled=false;control.textContent='Run league'}
+  leagueSeed=s;count=k;filterPair=[];break
  }
  case 'sort':asc=arg===sortKey?!asc:arg==='name';sortKey=arg;break
  case 'pair':filterPair=arg.split(',').map(i=>names[+i]);render();$('.matches').scrollIntoView({block:'center'});return
  case 'clear':filterPair=[];break
  case 'match':return openMatch(league.matches[n])
+ case 'group':{
+  const first=comparison.pairs[n][0]
+  const index=comparison.changes.findIndex(c=>c.p===n)
+  if(index<0){notify('No changes for '+first.seed+' vs '+first.players[1]);return}
+  selected=index;render();$('.changes .chosen').scrollIntoView({block:'nearest'});return
+ }
+ case 'metrics':return downloadData('paired',{x,y,tx,ty,seeds:seeds(base,runs),...comparison})
+ case 'tune':return downloadData('strategy',{name:[x,y][n],t:[tx,ty][n]})
+ case 'save':{
+  if(library.length>=40)throw Error('40 saved versions. Export settings as JSON.')
+  library.push({name:[x,y][n],t:[tx,ty][n]});save('library',library);labOpen=true;notify('Saved version #'+library.length);break
+ }
+ case 'defaults':if(n)ty=standard;else tx=standard;labOpen=true;recalc();break
  case 'compare':{
   const a=value('#x'),b=value('#y'),s=value('#seed'),k=Number(value('#runs'))
-  if(a===b)throw Error('Choose two different versions')
-  comparison=compare(seeds(s,k),a,b);base=s;runs=k;x=a;y=b;selected=0;break
+  if(a===b&&canonical(tx)===canonical(ty))throw Error('Adjust one version in Strategy Laboratory')
+  comparison=compare(seeds(s,k),a,b,tx,ty);base=s;runs=k;x=a;y=b;selected=0;break
  }
  case 'change':{
   const scroll=$('.changes').scrollTop;selected=n;render();$('.changes').scrollTop=scroll;return
@@ -279,6 +327,7 @@ async function act(action       ){
  render()
 }
 const fail=(err      )=>notify(err.message)
+document.addEventListener('toggle',ev=>{if((ev.target               ).id==='lab')labOpen=(ev.target                      ).open},true)
 document.addEventListener('click',ev=>{
  const button=(ev.target           ).closest('button')
  if(button)act(button.dataset.act ).catch(fail)
@@ -301,6 +350,7 @@ document.addEventListener('pointerdown',ev=>{
 })
 document.addEventListener('input',ev=>{
  const t=ev.target                    ;
+ if(t.closest('.tuner'))t.nextElementSibling .textContent=t.value
  if(t.id==='a'||t.id==='b'){
    const i=+(t.id==='b')
    t.previousElementSibling .outerHTML=mech(t.value,i,'pick'+i)
@@ -325,6 +375,22 @@ document.addEventListener('pointermove',ev=>{
 document.addEventListener('change',async ev=>{
  const t=ev.target                    ;
  try{
+ if(t.closest('#lab')||t.id==='x'||t.id==='y'){
+   const i=Number(t.id.slice(-1))
+   if(t.id.startsWith('load')){
+    const v=library[(t       ).selectedIndex-1]
+    if(!v)return
+    if(i){ty=v.t;y=v.name}else{tx=v.t;x=v.name}
+   }else{
+    x=value('#x');y=value('#y')
+    if(t.closest('.tuner')){
+     const tune=settings({risk:+value('#risk'+i),space:+value('#space'+i),floor:+value('#floor'+i)})
+     if(i)ty=tune;else tx=tune
+    }
+   }
+   labOpen=($('#lab')                      ).open
+   recalc();render();return
+ }
  switch(t.id){
  case 'speed':speed=parseFloat(t.value);save('speed',speed);schedule();break
  case 'scrub':stop();step(+t.value);$('#scrub').focus();break
