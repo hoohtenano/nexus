@@ -15,7 +15,7 @@ function swing(e:Turn){
 }
 function fingerprint(){
  const ok=verified.has(log.hash)
- return `<div class="stamp"><div><small>SEED</small>${log.seed}</div><div><small>SHA-256</small>${log.hash.slice(0,12)}</div>${btn('verify',ok?'✓ 5/5 identical':'Verify ×5')}</div>
+ return `${log.config?.some(t=>canonical(t)!==canonical(standard))?'<p>Custom bids · Risk / reserve / floor · '+log.config.map(t=>[t.risk,t.space,t.floor].join('/')).join(' vs ')+'</p>':''}<div class="stamp"><div><small>SEED</small>${log.seed}</div><div><small>SHA-256</small>${log.hash.slice(0,12)}</div>${btn('verify',ok?'✓ 5/5 identical':'Verify ×5')}</div>
  ${ok?`<details><summary>Verified · ${log.players.map((p,i)=>p+' v'+log.versions[i]).join(' / ')} · 24 each · 60 events · both totals</summary><p class="mono">${log.hash}</p><p>${canonical(log.config||[])}</p></details>`:''}`
 }
 function explain(e:Turn,i:number){
@@ -72,7 +72,7 @@ function chart(m:Match,n:number){
  <path fill="url(#fade${i})" d="M32 ${cap?15:111}${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(cap?e.after[i]:e.totals[i])).join('')}V111Z"/><circle cx="${X(n)}" cy="${Y(cap?m.events[n].after[i]:m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg><output hidden></output></div>`
 }
 function config(){
- return `<div class="bar config" data-match="${log.hash}" data-page="${page}"><div class="pick c0">${mech(log.players[0],0,'pick0')}${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="pick c1">${mech(log.players[1],1,'pick1')}${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span>${btn('guide',icon('book')+'Bot guide')}</div>`
+ return `<div class="bar config" data-match="${log.hash}" data-page="${page}"><div class="pick c0">${mech(log.players[0],0,'pick0')}${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="pick c1">${mech(log.players[1],1,'pick1')}${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span>${btn('guide',icon('book')+'Bot guide')}${btn('help','Quick start')}</div>`
 }
 function controls(){
  return `<div class="controls bar"><span class="status ${playing?'running':''}">${playing?'Playing':pos===59?'Finished':'Paused'}</span>${btn('reset',icon('reset'),'Restart at order 1 (R)')}${btn('prev',icon('prev'),'Previous order (←)')}${btn('play',icon(playing?'pause':'play'),playing?'Pause (Space)':'Play (Space)','primary')}${btn('next',icon('next'),'Next order (→)')}
@@ -83,7 +83,7 @@ function side(i:number,e:Turn){
  return `<div class="team c${i} ${e.winner===i?'won':''}"><div class="portrait">${mech(name,i,'hero'+i)}</div><div class="readout">
  <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1><div class="style">${roles[names.indexOf(name)]||bots[name].style}</div>
  <div class="score">${pad(e.totals[i])} <small>PTS</small></div>
- <div class="capacity">Capacity <b>${e.after[i]} / 24</b></div><div class="meter"><i style="width:${pct(e.after[i]/24)}"></i></div>
+ <div class="capacity">Capacity <b>${e.after[i]} / 24</b></div><div class="meter"><i style="--before:${pct(e.before[i]/24)};width:${pct(e.after[i]/24)}"></i></div>
  </div><div class="bid"><span>Bid</span> <strong>${bid(e.bids[i])}</strong> ${e.winner===i?'<b>+'+e.profit+' PTS</b>':''}</div></div>`
 }
 function outcome(e:Turn){
@@ -94,12 +94,18 @@ function live(e:Turn){
  <div class="order"><small>LEG 0${e.priority+1} <em>/</em> ORDER ${pad(pos%30+1)}</small>
  <div class="crate">${cargo()}</div><div class="spec">${['Load','Cost','Ceiling'].map((s,i)=>`<div>${s}<b>${[e.size,e.size*3,e.ceiling][i]}</b></div>`).join('')}</div></div>
  <div class="result c${e.winner}">${e.winner>=0?icon('league'):''}${outcome(e)}</div>
- ${pos===59?`<div class="victory"><small>DUEL COMPLETE</small><h1>${log.winner<0?'Draw':log.players[log.winner]+' wins'}</h1>${log.players.join(' vs ')} · ${log.totals.join(' – ')}<p>Leg 1　${log.legs[0].join(' : ')}　 /　 Leg 2　${log.legs[1].join(' : ')}</p>${btn('page:1','Inspect final order')}${btn('reset','Restart','','primary')}</div>`:''}</section>`+controls()+`<div class="grid"><section class="panel"><h3>${icon('line')}Score progression <span class="spacer"></span>${legend()}</h3>${chart(log,pos)}</section><section class="panel"><h3>${icon('list')}Auction feed<span class="spacer"></span>${btn('page:1','Replay Lab →')}</h3><div class="feed labels"><span>Leg / Order</span><span>Winner</span><span>Bids A / B</span><span>Profit</span></div>${log.events.slice(Math.max(0,pos-3),pos+1).reverse().map(f=>btn('turn:'+f.index,`<span>${label(f.index)}</span><b class="c${f.winner}">${log.players[f.winner]??'Unclaimed'}</b><span>${bid(f.bids[0])} / ${bid(f.bids[1])}</span><strong>+${f.profit}</strong>`,label(f.index)+' · '+outcome(f)+' · inspect order','feed')).join('')}</section></div><p class="foot">Lowest valid bid wins · Profit = bid − 3 × load · Seat 1 breaks ties · Capacity resets when seats swap</p>`
+ ${pos===59?`<div class="victory"><small>DUEL COMPLETE · ${log.seed}</small><h1>${log.winner<0?'':mech(log.players[log.winner],log.winner,'champ')}${log.winner<0?'Draw':log.players[log.winner]+' wins'}</h1>${log.players.join(' vs ')} · ${log.totals.join(' – ')}<p>Leg 1　${log.legs[0].join(' : ')}　 /　 Leg 2　${log.legs[1].join(' : ')}</p><p>Capacity used · ${[0,1].map(i=>pct((48-log.events[29].after[i]-e.after[i])/48)).join(' / ')}</p>
+ ${highlights()}${btn('page:1','Replay')}${btn('export','Export JSON')}${btn('again','Rematch','','primary')}</div>`:''}</section>`+controls()+`<div class="grid"><section class="panel"><h3>${icon('line')}Score progression <span class="spacer"></span>${legend()}</h3>${chart(log,pos)}</section><section class="panel"><h3>${icon('list')}Auction feed<span class="spacer"></span>${btn('page:1','Replay Lab →')}</h3><div class="feed labels"><span>Leg / Order</span><span>Winner</span><span>Bids A / B</span><span>Profit</span></div>${log.events.slice(Math.max(0,pos-3),pos+1).reverse().map(f=>btn('turn:'+f.index,`<span>${label(f.index)}</span><b class="c${f.winner}">${log.players[f.winner]??'Unclaimed'}</b><span>${bid(f.bids[0])} / ${bid(f.bids[1])}</span><strong>+${f.profit}</strong>`,label(f.index)+' · '+outcome(f)+' · inspect order','feed')).join('')}</section></div><p class="foot">Lowest valid bid wins · Profit = bid − 3 × load · Seat 1 breaks ties · Capacity resets when seats swap</p>`
+}
+function highlights(){
+ const best=log.events.filter(e=>e.winner>=0&&(log.winner<0||e.winner===log.winner)).sort((a,b)=>b.profit-a.profit)[0]
+ const lead=log.events.filter(swing).at(-1)
+ return '<div>'+(best?btn('turn:'+best.index,'Top gain · '+label(best.index)+' +'+best.profit):'')+(lead?btn('turn:'+lead.index,'Lead · '+label(lead.index)):'')+'</div>'
 }
 function legend(){return log.players.map((p,i)=>`<span class="c${i}">● ${p}</span>`).join('')}
 function replay(e:Turn){
- return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>${btn('export','Export JSON')}${btn('verify',icon('check')+'Verify')}</div>
- ${fingerprint()}<details><summary>Reproduce from seed and bots</summary>${config()}</details>
+ return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>${btn('export','Export JSON')}</div>
+ ${fingerprint()}<details><summary>Duel setup · Custom settings follow unchanged bots</summary>${config()}</details>
  <section class="panel"><h3>Decision Inspector <span class="spacer"></span><span>◆ Lead change · Height = profit</span> ${legend()}</h3><div class="legLabels"><span>Leg 1 · ${log.players[0]} has priority</span><span>Leg 2 · ${log.players[1]} has priority</span></div><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`${swing(f)?'◆':''}<i style="height:${(5+f.profit*3)*100/87}%"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}<div class="legjump">${log.legs.map((leg,i)=>btn('turn:'+(i*30+pos%30),'Leg '+(i+1)+' · '+leg.join(' / ')+' pts','Same order in leg '+(i+1))).join('')}</div></section>
  <div class="grid equal"><section class="panel"><h3>Order ${pad(pos%30+1)} · Leg ${1+e.priority}<span class="spacer"></span><span>Load ${e.size}　 Cost ${e.size*3}　 Ceiling ${e.ceiling}</span></h3>
  ${log.players.map((p,i)=>`<div class="decision c${i}">${mech(p,i,'rep'+i)}<div><b>${p} · Seat ${e.priority===i?1:2} · Bid ${bid(e.bids[i])}</b><p>${e.reasons[i]} · Capacity ${e.before[i]} → ${e.after[i]}</p>${explain(e,i)}</div></div>`).join('')}
@@ -189,6 +195,7 @@ function showGuide(guide:boolean){
  `<h3>Set up a duel</h3><p>Pick two bots and a seed, then start the duel. The bots bid automatically. Reuse a seed to compare strategies on the same orders.</p>
  <h3>Win the most profit</h3><p>The lowest valid bid wins. A bid must exceed cost (3 × load) and cannot exceed the ceiling. Seat 1 wins ties. Only the winner spends capacity and earns the bid minus cost.</p>
  <h3>Watch both legs</h3><p>After 30 orders, seats swap, capacity resets to 24, and the same orders repeat. Scores carry over. Select an auction in the feed to test a different bid in Replay.</p>
+ <h3>Try one · Load 2, ceiling 14</h3><p>Which sealed bid wins?</p><div class="bar">${btn('quiz:6','6')}${btn('quiz:10','10')}${btn('quiz:13','13')}</div><p id="answer" aria-live="polite"></p>${btn('demo','Play example duel','','primary')}
  <h3>Keyboard controls</h3><p><kbd>Space</kbd> Play or pause　 <kbd>←</kbd> <kbd>→</kbd> Step　 <kbd>R</kbd> Restart</p>${btn('guide',icon('book')+'Bot guide')}`)
  if(!dialog.open)dialog.showModal()
  else dialog.querySelector('button')?.focus()
@@ -245,7 +252,10 @@ async function act(action:string){
  stop()
  switch(key){
  case 'page':page=n;window.scrollTo(0,0);break
- case 'start':log=await record(value('#seed'),[value('#a'),value('#b')]);remember();pos=0;playing=page===0;schedule();break
+ case 'start':log=await record(value('#seed'),[value('#a'),value('#b')],log.players.map((p,i)=>p===value(i?'#b':'#a')?log.config?.[i]??standard:standard));remember();pos=0;playing=page===0;schedule();break
+ case 'again':pos=0;playing=true;schedule();break
+ case 'demo':($('dialog') as HTMLDialogElement).close();log=await record('NEXUS-29',['Nexus II','Chaos']);remember();page=0;pos=8;playing=true;schedule();break
+ case 'quiz':$('#answer').textContent=arg==='10'?'Correct. 10 wins, earns 4 and spends 2 capacity.':'Try again. Cost is 6. The lower valid bid wins.';return
  case 'reset':pos=0;break
  case 'prev':return step(pos-1)
  case 'next':step(pos+1);beep();return

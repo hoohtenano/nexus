@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const dep=createRequire(resolve(process.env.QA_DIR||'.','package.json'))
 const {chromium}=dep('playwright')
@@ -12,7 +12,7 @@ if(process.env.QA_DIR){
 }
 const browser=await chromium.launch(options)
 try{
- const page=await browser.newPage({viewport:{width:1280,height:900},offline:true,reducedMotion:'reduce'})
+ const page=await browser.newPage({viewport:{width:1280,height:990},offline:true,reducedMotion:'reduce'})
  const errors=[]
  page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -22,7 +22,7 @@ try{
  const click=a=>page.locator('[data-act="'+a+'"]').first().click()
  const snap=async name=>{
    await page.evaluate(()=>window.scrollTo(0,0))
-   for(const quality of [94,90,86,80,75]){
+   for(const quality of [90,86,80,75]){
     const b=await page.screenshot({type:'jpeg',quality})
     if(b.length<=262144){writeFileSync('screenshots/'+name+'.jpg',b);console.log(name,b.length);return}
    }
@@ -43,7 +43,7 @@ try{
      await page.evaluate(i=>act('page:'+i),i)
    }
    await page.waitForSelector(selector)
-   await snap(name)
+   await page.evaluate(()=>document.activeElement.blur());await snap(name)
  }
  await click('page:2')
  assert.ok(await page.locator('.matches button').evaluateAll(bs=>bs.length===36&&bs.every(b=>b.scrollWidth<=b.clientWidth+1)))
@@ -79,6 +79,44 @@ try{
  await click('page:1')
  await click('turn:56')
  assert.equal(await page.inputValue('#scrub'),'56')
+ await click('page:0')
+ await click('help');await click('quiz:10')
+ assert.match(await page.innerText('#answer'),/Correct/)
+ await page.keyboard.press('Escape')
+ await click('page:3')
+ await page.click('#lab summary')
+ await page.selectOption('#y','Nexus I')
+ await page.locator('#risk1').press('End')
+ assert.equal(await page.inputValue('#risk1'),'100')
+ await click('save:1')
+ await click('defaults:1')
+ assert.equal(await page.inputValue('#risk1'),'50')
+ await page.selectOption('#load1',{index:1})
+ assert.equal(await page.inputValue('#risk1'),'100')
+ for(const item of ['metrics','tune:1']){
+  const [d]=await Promise.all([page.waitForEvent('download'),click(item)])
+  const json=JSON.parse(readFileSync(await d.path(),'utf8'))
+  assert.equal((json.ty||json.t).risk,100)
+ }
+ await click('inspect:1')
+ await click('verify')
+ await page.waitForFunction(()=>document.querySelector('.stamp button').innerText.includes('5/5'))
+ await click('curve')
+ await click('page:2')
+ await page.selectOption('#count','10')
+ await click('league')
+ await page.waitForFunction(()=>document.querySelector('.matches').childElementCount===360)
+ const [results]=await Promise.all([page.waitForEvent('download'),click('standings')])
+ assert.equal(JSON.parse(readFileSync(await results.path(),'utf8')).matches.length,360)
+ console.log('PASS tutorial, version storage, paired and league exports, custom replay verification')
+ for(const [width,height] of [[360,800],[390,844],[844,390]]){
+  await page.setViewportSize({width,height})
+  for(let n=0;n<5;n++){
+   await click('page:'+n)
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,'layout '+width+' page '+n)
+  }
+  console.log('PASS layout',width,height)
+ }
  assert.deepEqual(errors,[])
  console.log('PASS offline file UI',browser.version())
 }catch(e){console.error(e);process.exitCode=1}finally{await browser.close()}
