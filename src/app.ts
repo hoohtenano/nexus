@@ -8,6 +8,26 @@ let page=0,pos=10,playing=false,timer=0,audioOn=read('sound',false),speed=read('
 let log:Duel,historyList:Duel[]=[],toastTimer=0,context:AudioContext
 let leagueSeed='NEXUS-42',count=1,league=roundRobin([leagueSeed]),sortKey='points',asc=false,filterPair:string[]=[]
 let base='NEXUS-42',runs=3,x='Nexus I',y='Nexus II',comparison=compare(seeds(base,runs),x,y),selected=0
+let capacityMode=false
+const verified=new Set<string>()
+function swing(e:Turn){
+ return e.index>0&&e.winner>=0&&victor(e.totals)===e.winner&&victor(log.events[e.index-1].totals)!==e.winner
+}
+function fingerprint(){
+ const ok=verified.has(log.hash)
+ return `<div class="stamp"><div><small>SEED</small>${log.seed}</div><div><small>SHA-256</small>${log.hash.slice(0,12)}</div>${btn('verify',ok?'✓ 5/5 identical':'Verify ×5')}</div>
+ ${ok?`<details><summary>Verified · ${log.players.map((p,i)=>p+' v'+log.versions[i]).join(' / ')} · 24 each · 60 events · both totals</summary><p class="mono">${log.hash}</p><p>${canonical(log.config||[])}</p></details>`:''}`
+}
+function explain(e:Turn,i:number){
+ const d=e.trace?.[i]
+ if(!d)return bots[log.players[i]].insight
+ const t=log.config![i]
+ return `<small>${d.reason} · ${30-pos%30} left</small>
+ <p>Expected ${d.expected.toFixed(2)} · Earned +${gain(e,i)} · Loss risk ${d.lossRisk===null?'—':pct(d.lossRisk)}</p>
+ <details><summary>Opportunity cost ${e.size<=e.before[i]&&e.ceiling>3*e.size?d.reserve.toFixed(2):'—'} · View inputs</summary>
+ ${guides[names.indexOf(log.players[i])]}<p>Base bid ${bid(d.raw)} · Prior fills ${d.fills}/${d.offers} · Pressure ${pct(d.pressure)} · Risk ${t.risk} · Reserve ${t.space} · Floor ${t.floor} ${d.draws.join(' ')}</p>
+ Forecast only. Expected profit uses margin × modeled win probability. Reserve estimates future profit lost by using space.</details>`
+}
 let stressName='Nexus II',stressRival='Oracle',stressBase='LAB',stressN=20
 function seeds(key:string,n:number){return Array.from({length:n},(_,i)=>i?key+'-'+(i+1):key)}
 const pad=(n:number)=>String(n).padStart(2,'0')
@@ -35,20 +55,21 @@ function beep(){
 }
 function remember(){
  historyList=[log,...historyList.filter(h=>h.hash!==log.hash)].slice(0,50)
- save('history',historyList.map(({players,seed,hash})=>({players,seed,hash})))
+ save('history',historyList.map(({players,seed,hash,config,schema})=>({players,seed,hash,config,schema})))
 }
 function head(){
- $('header').innerHTML=`<div class="wrap"><div class="brand"><i></i><div>BOT<span>ARENA</span><small>NEXUS PROTOCOL</small></div></div><nav>${pages.map((p,i)=>btn('page:'+i,icon(marks[i])+'<span>'+p+'</span>','',i===page?'active':'')).join('')}</nav><div class="tools">${btn('help',icon('help'),'How to play')}${btn('audio',icon(audioOn?'sound':'mute'),audioOn?'Mute effects':'Enable effects')}</div></div>`
+ $('header').innerHTML=`<div class="wrap"><div class="brand"><i></i><div>BOT<span>ARENA</span><small>CHAMPIONSHIP V3</small></div></div><nav>${pages.map((p,i)=>btn('page:'+i,icon(marks[i])+'<span>'+p+'</span>','',i===page?'active':'')).join('')}</nav><div class="tools">${btn('help',icon('help'),'How to play')}${btn('audio',icon(audioOn?'sound':'mute'),audioOn?'Mute effects':'Enable effects')}</div></div>`
 }
 function chart(m:Match,n:number){
- const max=Math.max(5,...m.events[n].totals),X=(i:number)=>32+(i+1)*10,Y=(v:number)=>111-v*96/max
- return `<div class="plot"><svg class="chart" viewBox="0 0 650 137" role="img" aria-label="Cumulative profit, both players">
+ const cap=page===1&&capacityMode
+ const max=cap?24:Math.max(5,...m.events[n].totals),X=(i:number)=>32+(i+1)*10,Y=(v:number)=>111-v*96/max
+ return `<div class="plot"><svg class="chart" viewBox="0 0 650 137" role="img" aria-label="${cap?'Remaining capacity':'Cumulative profit'}, both players">
  ${[0,.5,1].map(k=>`<path d="M32 ${Y(max*k)}H632" stroke="#283449"/><text x="0" y="${Y(max*k)+4}">${Math.round(max*k)}</text>`).join('')}
  <path stroke="#7689aa" stroke-dasharray="4 5" d="M332 5v109"/>
  ${[0,10,20,30,40,50,60].map(i=>`<text x="${X(i-1)-6}" y="133">${i}</text>`).join('')}
  ${[1,0].map(i=>`<g class="c${i}"><defs><linearGradient id="fade${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
- <path id="curve${i}" fill="none" stroke="currentColor" stroke-width="3" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}"/>
- <path fill="url(#fade${i})" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}V111Z"/><circle cx="${X(n)}" cy="${Y(m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg><output hidden></output></div>`
+ <path id="curve${i}" fill="none" stroke="currentColor" stroke-width="3" d="M32 ${cap?15:111}${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(cap?e.after[i]:e.totals[i])).join('')}"/>
+ <path fill="url(#fade${i})" d="M32 ${cap?15:111}${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(cap?e.after[i]:e.totals[i])).join('')}V111Z"/><circle cx="${X(n)}" cy="${Y(cap?m.events[n].after[i]:m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg><output hidden></output></div>`
 }
 function config(){
  return `<div class="bar config" data-match="${log.hash}" data-page="${page}"><div class="pick c0">${mech(log.players[0],0,'pick0')}${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="pick c1">${mech(log.players[1],1,'pick1')}${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span>${btn('guide',icon('book')+'Bot guide')}</div>`
@@ -60,7 +81,7 @@ function controls(){
 function side(i:number,e:Turn){
  const name=log.players[i]
  return `<div class="team c${i} ${e.winner===i?'won':''}"><div class="portrait">${mech(name,i,'hero'+i)}</div><div class="readout">
- <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1><div class="style">${bots[name].style}</div>
+ <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1><div class="style">${roles[names.indexOf(name)]||bots[name].style}</div>
  <div class="score">${pad(e.totals[i])} <small>PTS</small></div>
  <div class="capacity">Capacity <b>${e.after[i]} / 24</b></div><div class="meter"><i style="width:${pct(e.after[i]/24)}"></i></div>
  </div><div class="bid"><span>Bid</span> <strong>${bid(e.bids[i])}</strong> ${e.winner===i?'<b>+'+e.profit+' PTS</b>':''}</div></div>`
@@ -69,7 +90,7 @@ function outcome(e:Turn){
  return e.winner<0?'Unclaimed · '+(e.ceiling<=3*e.size?'Ceiling ≤ cost':'No eligible bid'):log.players[e.winner]+' wins · '+e.reasons[e.winner]
 }
 function live(e:Turn){
- return config()+`<section class="arena panel">${runway()}${side(0,e)}${side(1,e)}
+ return config()+fingerprint()+`<section class="arena panel">${runway()}${side(0,e)}${side(1,e)}
  <div class="order"><small>LEG 0${e.priority+1} <em>/</em> ORDER ${pad(pos%30+1)}</small>
  <div class="crate">${cargo()}</div><div class="spec">${['Load','Cost','Ceiling'].map((s,i)=>`<div>${s}<b>${[e.size,e.size*3,e.ceiling][i]}</b></div>`).join('')}</div></div>
  <div class="result c${e.winner}">${e.winner>=0?icon('league'):''}${outcome(e)}</div>
@@ -77,13 +98,13 @@ function live(e:Turn){
 }
 function legend(){return log.players.map((p,i)=>`<span class="c${i}">● ${p}</span>`).join('')}
 function replay(e:Turn){
- return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>Seed <b>${log.seed}</b><strong class="mono">${log.hash.slice(0,12)}</strong>${btn('verify',icon('check')+'Verify')}</div>
- <details><summary>Reproduce from seed and bots</summary>${config()}</details>
- <section class="panel"><h3>Decision timeline <span class="spacer"></span><span>Height = profit</span> ${legend()}</h3><div class="legLabels"><span>Leg 1 · ${log.players[0]} has priority</span><span>Leg 2 · ${log.players[1]} has priority</span></div><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`<i style="height:${(5+f.profit*3)*100/87}%"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}</section>
+ return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>${btn('export','Export JSON')}${btn('verify',icon('check')+'Verify')}</div>
+ ${fingerprint()}<details><summary>Reproduce from seed and bots</summary>${config()}</details>
+ <section class="panel"><h3>Decision Inspector <span class="spacer"></span><span>◆ Lead change · Height = profit</span> ${legend()}</h3><div class="legLabels"><span>Leg 1 · ${log.players[0]} has priority</span><span>Leg 2 · ${log.players[1]} has priority</span></div><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`${swing(f)?'◆':''}<i style="height:${(5+f.profit*3)*100/87}%"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}<div class="legjump">${log.legs.map((leg,i)=>btn('turn:'+(i*30+pos%30),'Leg '+(i+1)+' · '+leg.join(' / ')+' pts','Same order in leg '+(i+1))).join('')}</div></section>
  <div class="grid equal"><section class="panel"><h3>Order ${pad(pos%30+1)} · Leg ${1+e.priority}<span class="spacer"></span><span>Load ${e.size}　 Cost ${e.size*3}　 Ceiling ${e.ceiling}</span></h3>
- ${log.players.map((p,i)=>`<div class="decision c${i}">${mech(p,i,'rep'+i)}<div><b>${p} · Seat ${e.priority===i?1:2} · Bid ${bid(e.bids[i])}</b><p>${e.reasons[i]} · Capacity ${e.before[i]} → ${e.after[i]}</p>${bots[p].insight}</div></div>`).join('')}
+ ${log.players.map((p,i)=>`<div class="decision c${i}">${mech(p,i,'rep'+i)}<div><b>${p} · Seat ${e.priority===i?1:2} · Bid ${bid(e.bids[i])}</b><p>${e.reasons[i]} · Capacity ${e.before[i]} → ${e.after[i]}</p>${explain(e,i)}</div></div>`).join('')}
  <h3 class="c${e.winner}">${outcome(e)} ${e.winner>=0?' · '+e.bids[e.winner]+' − '+3*e.size+' = +'+e.profit:''}</h3></section>
- <section class="panel"><h3>Running score <span class="spacer"></span>${e.totals.join('　/　')}</h3>${chart(log,pos)}<h3>What if? · Opportunity cost</h3>
+ <section class="panel"><h3>${btn("curve",capacityMode?"Capacity":"Running score","Toggle capacity / score")} <span class="spacer"></span>${(capacityMode?e.after:e.totals).join('　/　')}</h3>${chart(log,pos)}<h3>What if? · Opportunity cost</h3>
  <div class="bar">${select('who',['A · '+log.players[0],'B · '+log.players[1]],(e.winner===1?'B · ':'A · ')+log.players[+(e.winner===1)])}<input id="alt" placeholder="Pass" type="number" aria-label="Alternative bid, blank to pass">${btn('what','Simulate','','primary')}</div><p id="whatResult" role="status">Leave blank to pass and reprice future orders. Recorded totals stay fixed.</p></section></div>`
 }
 function leagueView(){
@@ -120,7 +141,7 @@ function evolve(){
 function developer(){
  const ms=seeds(stressBase,stressN).map(s=>simulate(s,[stressName,stressRival]))
  const r=stats(ms)
- return `<div class="bar"><h2>Developer Hub</h2><span class="spacer"></span>${rules} · Schema 1 ${btn('verify','Verify replay')}${btn('export','Export JSON','','primary')}<label class="upload">Import JSON<input id="file" type="file" accept=".json"></label></div>
+ return `<div class="bar"><h2>Developer Hub</h2><span class="spacer"></span>${rules} · Schema ${log.schema} ${btn('verify','Verify replay')}${btn('export','Export JSON','','primary')}<label class="upload">Import JSON<input id="file" type="file" accept=".json"></label></div>
  <section class="panel"><h3>${log.players.join(' vs ')} · ${log.seed}</h3><p class="mono">${log.hash}</p></section>
  <div class="grid equal"><section class="panel"><h3>JavaScript bot interface</h3>
  <p>Add a trusted strategy to src/bots.ts before names is defined. Run node build.mjs and reopen the game. Give each revision a new name.</p>
@@ -131,7 +152,7 @@ function developer(){
     return ceiling > cost ? cost + 1 : null
   })</pre>
  <p>Frozen view · size 1–5, ceiling 8–28, own capacity 0–24, left 30–1 including now. random() returns a seeded value in [0,1). Submit an integer above cost and at most the ceiling. Pass with null.</p>
- <h3>Strategy library</h3>${names.map(n=>`<details><summary>${n} · ${bots[n].style}</summary><p>${bots[n].insight}</p></details>`).join('')}</section>
+ <h3>Strategy library</h3>${names.map(n=>`<details><summary>${n} · ${roles[names.indexOf(n)]||bots[n].style}</summary><p>${guides[names.indexOf(n)]||bots[n].insight}</p></details>`).join('')}</section>
  <section class="panel"><h3>Seed stress test</h3><div class="bar">${select('stressName',names,stressName)} vs ${select('stressRival',names,stressRival)}${seedField(stressBase)}</div><div class="bar">${select('stressN',[10,20,50,100],stressN)} seeds ${btn('stress','Run test','','primary')}</div>
  <p>Mean ${r.avg.toFixed(1)} · Worst ${Math.min(...r.scores)} · Best ${Math.max(...r.scores)} · SD ${r.sd.toFixed(1)}</p>
  <div class="timeline stress">${r.scores.map((v,i)=>btn('stressMatch:'+i,'<i style="height:'+Math.max(2,80*v/Math.max(1,...r.scores))+'px"></i>',ms[i].seed+' · '+v+' pts','c0')).join('')}</div>
@@ -142,7 +163,7 @@ function showGuide(guide:boolean){
  const dialog=$('dialog') as HTMLDialogElement;
  dialog.onclose=()=>dialog.replaceChildren()
  dialog.innerHTML=`<h2 id="dialogTitle">${guide?'Bot guide':'How to play'}${btn('close',icon('close'),'Close')}</h2>`+
- (guide?names.map((name,i)=>`<div class="decision">${mech(name,i%2,'help'+i)}<div><b>${name}</b> · ${bots[name].style}<p>${bots[name].insight}</p></div></div>`).join(''):
+ (guide?names.map((name,i)=>`<div class="decision">${mech(name,i%2,'help'+i)}<div><b>${name}</b> · ${roles[names.indexOf(name)]||bots[name].style}<p>${guides[i]||bots[name].insight}</p></div></div>`).join(''):
  `<h3>Set up a duel</h3><p>Pick two bots and a seed, then start the duel. The bots bid automatically. Reuse a seed to compare strategies on the same orders.</p>
  <h3>Win the most profit</h3><p>The lowest valid bid wins. A bid must exceed cost (3 × load) and cannot exceed the ceiling. Seat 1 wins ties. Only the winner spends capacity and earns the bid minus cost.</p>
  <h3>Watch both legs</h3><p>After 30 orders, seats swap, capacity resets to 24, and the same orders repeat. Scores carry over. Select an auction in the feed to test a different bid in Replay.</p>
@@ -179,7 +200,7 @@ function schedule(){
  if(playing)timer=window.setTimeout(()=>{step(pos+1);beep();schedule()},1600/speed)
 }
 async function openMatch(m:Match,n=0){
- log=await record(m.seed,m.players);remember();page=1;window.scrollTo(0,0);step(n)
+ log=await record(m.seed,m.players,m.config,m.schema===1);remember();page=1;window.scrollTo(0,0);step(n)
 }
 async function act(action:string){
  const [key,arg]=action.split(':'),n=Number(arg)
@@ -207,13 +228,21 @@ async function act(action:string){
  case 'prev':return step(pos-1)
  case 'next':step(pos+1);beep();return
  case 'turn':if(page!==1)window.scrollTo(0,0);page=1;return step(n)
- case 'verify':await importDuelLog(exportDuelLog(log));notify('Verified · all 60 events and SHA-256 match');break
+ case 'curve':capacityMode=!capacityMode;break
+ case 'verify':{
+   const original=log,raw=exportDuelLog(original)
+   for(let i=0;i<5;i++)await importDuelLog(raw)
+   verified.add(original.hash)
+   notify('Verified ×5 · all 60 events and SHA-256 match');break
+ }
  case 'what':{
   const side=($('#who') as HTMLSelectElement).selectedIndex
   const alt=value('#alt'),b=alt===''?null:Number(alt)
-  const m=simulate(log.seed,log.players,{index:pos,side,bid:b})
+  const old=log.events[pos]
+  if(($('#alt') as HTMLInputElement).validity.badInput||b!==null&&validate({...old,capacity:old.before[side],left:30-pos%30},b)!=='Eligible')throw Error('Enter an affordable integer above cost up to the ceiling, or clear to pass')
+  const m=simulate(log.seed,log.players,{index:pos,side,bid:b},log.config,log.schema===1)
   const e=m.events[pos]
-  $('#whatResult').textContent='Hypothetical · '+e.reasons[side]+' · '+outcome(e)+' · Final '+m.totals.join(' / ')+' vs recorded '+log.totals.join(' / ')+' · Change '+delta(m.totals[side]-log.totals[side])
+  $('#whatResult').textContent='Hypothetical · '+bid(old.bids[side])+' → '+bid(b)+' · '+outcome(old)+' → '+e.reasons[side]+' · '+outcome(e)+' · Final '+m.totals.join(' / ')+' vs recorded '+log.totals.join(' / ')+' · Δ score '+delta(m.totals[side]-log.totals[side])+' · Δ profit now '+delta(gain(e,side)-gain(old,side))+' · Δ capacity now '+delta(e.after[side]-old.after[side])+' · Later profit '+delta(m.totals[side]-log.totals[side]-gain(e,side)+gain(old,side))+' after repricing from the new state.'
   return
  }
  case 'league':{
@@ -290,7 +319,7 @@ document.addEventListener('pointermove',ev=>{
  const n=Math.round(((ev.clientX-box.left)/box.width*650-32)/10)-1
  tip.hidden=n<0||n>pos
  if(tip.hidden)return
- tip.textContent=label(n)+' · '+log.events[n].totals.join(' : ')
+ tip.textContent=label(n)+' · '+(page===1&&capacityMode?log.events[n].after:log.events[n].totals).join(' : ')
  tip.style.left=Math.min(box.width-tip.offsetWidth,Math.max(0,ev.clientX-box.left-60))+'px'
 })
 document.addEventListener('change',async ev=>{
@@ -318,7 +347,7 @@ async function boot(){
  log=await record('NEXUS-29',['Nexus II','Chaos'])
  for(const item of read('history',[]).slice(0,50)){
   try{
-    const h=await record(item.seed,item.players)
+    const h=await record(item.seed,item.players,item.config,item.schema===1)
     if(h.hash===item.hash)historyList.push(h)
   }catch{}
  }
