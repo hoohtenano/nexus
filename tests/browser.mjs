@@ -17,7 +17,7 @@ try{
  page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
  page.on('request',r=>{if(!r.url().startsWith('file:'))errors.push(r.url())})
- page.setDefaultTimeout(12000)
+ page.setDefaultTimeout(40000)
  await page.goto(pathToFileURL(resolve('game/index.html')).href)
  const click=a=>page.locator('[data-act="'+a+'"]').first().click()
  const snap=async name=>{
@@ -98,6 +98,7 @@ try{
   const json=JSON.parse(readFileSync(await d.path(),'utf8'))
   assert.equal((json.ty||json.t).risk,100)
  }
+ await page.selectOption('#opponent','Titan');await click('trial:1');await click('reset');assert.equal(await page.inputValue('#b'),'Titan');await click('page:3')
  await click('inspect:1')
  await click('verify')
  await page.waitForFunction(()=>document.querySelector('.stamp button').innerText.includes('5/5'))

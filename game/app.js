@@ -1,7 +1,7 @@
 const $=(s       )=>document.querySelector(s)               ;
 const value=(id       )=>($(id)                    ).value
 const read=(k       ,d    )=>{try{return JSON.parse(localStorage.getItem('nexus.'+k)??'null')??d}catch{return d}}
-const save=(k       ,d    )=>{try{localStorage.setItem('nexus.'+k,JSON.stringify(d))}catch{}}
+const save=(k       ,d    )=>{try{localStorage.setItem('nexus.'+k,JSON.stringify(d));return true}catch{return false}}
 const pages=['Arena','Replay','League','Evolution','Developer']
 const marks=['arena','replay','league','evolve','dev']
 let page=0,pos=10,playing=false,timer=0,audioOn=read('sound',false),speed=read('speed',1)
@@ -29,7 +29,7 @@ function explain(e     ,i       ){
  Forecast only. Expected profit uses margin × modeled win probability. Reserve estimates future profit lost by using space.</details>`
 }
 let stressName='Nexus II',stressRival='Oracle',stressBase='LAB',stressN=20
-function seeds(key       ,n       ){return Array.from({length:n},(_,i)=>i?key+'-'+(i+1):key)}
+function seeds(key       ,n       ){if(key.length+ (n>1?String(n).length+1:0)>32)throw Error('Shorten the seed to leave room for trial numbers');return Array.from({length:n},(_,i)=>i?key+'-'+(i+1):key)}
 const pad=(n       )=>String(n).padStart(2,'0')
 const pct=(n       )=>Math.round(100*n)+'%'
 const delta=(n       )=>n>0?'+'+n:String(n)
@@ -132,7 +132,7 @@ function leagueView(){
                                  
 let library          =[]
 try{library=read('library',[]).slice(0,40).filter((v        )=>names.includes(v.name)).map((v        )=>({name:v.name,t:settings(v.t)}))}catch{}
-let tx=standard,ty=standard,labOpen=false
+let tx=standard,ty=standard,labOpen=false,opponent='Oracle'
 function variantNames(){return ['Load version',...library.map((v,i)=>v.name+' #'+(i+1))]}
 function downloadData(name       ,data    ){
  const a=document.createElement('a')
@@ -145,6 +145,7 @@ function laboratory(){
  <h3>${i?'Y':'X'} · ${[x,y][i]} ${select('load'+i,variantNames(),'Load version')}</h3>
  ${(['risk','space','floor']         ).map((key,j)=>`<label class="tuner">${['Price risk','Space reserve','Min profit'][j]}<input type="range" id="${key+i}" min="${[0,50,1][j]}" max="${[100,100,25][j]}" value="${t[key]}"><b>${t[key]}</b></label>`).join('')}
  <div class="bar">${btn('save:'+i,'Save version')}${btn('defaults:'+i,'Reset')}${btn('tune:'+i,'JSON')}</div></section>`).join('')}</div>
+ <div class="bar">Test on ${base} against ${select('opponent',names,opponent)} ${btn('trial:0','Play X')}${btn('trial:1','Play Y')}</div>
  <p>Higher risk raises prices. More reserve rejects bids below a share of future value. Minimum profit skips small margins. Release to retest both versions.</p></details>`
 }
 function recalc(){
@@ -153,15 +154,16 @@ function recalc(){
 function evolve(){
  const {results,rivals,pairs,changes}=comparison
  const chosen=changes[selected]
- const perf=(title       ,ms          )=>{
+ const edges=rivals.map(name=>({name,d:sum(pairs.filter(([m])=>m.players[1]===name).map(([a,b])=>b.totals[0]-a.totals[0]))})).sort((a,b)=>b.d-a.d)
+ const perf=(title       ,ms          ,kind       )=>{
  const values=[0,1].map(i=>sum(ms.map(p=>p[i].totals[0])))
- return `<div class="perf">${btn("group:"+pairs.indexOf(ms[0]),title,"Inspect first changed order in "+title)}<div>${values.map((v,i)=>`<div class="c${i}"><i style="width:${82*v/Math.max(1,...values)}%"></i> ${v}</div>`).join('')}</div><strong>${delta(values[1]-values[0])}</strong></div>`
+ return `<div class="perf">${btn(kind+":"+pairs.indexOf(ms[0]),title,"Inspect first changed order in "+title)}<div>${values.map((v,i)=>`<div class="c${i}"><i style="width:${82*v/Math.max(1,...values)}%"></i> ${v}</div>`).join('')}</div><strong>${delta(values[1]-values[0])}</strong></div>`
  }
  return `<div class="bar"><h2>Strategy Evolution</h2>${select('x',names,x,'Version X')} → ${select('y',names,y,'Version Y')}<span class="spacer"></span>${seedField(base)}${select('runs',[1,3,5,10],runs,'Seeds')} seeds ${btn('compare','Compare','','primary')}</div>
  ${laboratory()}
  <section class="panel"><h3>Paired results · ${pairs.length} duels each · identical orders and seats<span class="spacer"></span>Y − X <strong class="c0">${delta(results[1].total-results[0].total)} pts　${delta(Math.round(100*(results[1].rate-results[0].rate)))} pp</strong>${btn("metrics","JSON")}</h3>
  <div class="grid equal">${results.map((r,i)=>`<div><div class="summary c${i}">${mech([x,y][i],i,'ver'+i)}<div><small>VERSION ${i?'Y':'X'}</small><h2>${[x,y][i]}</h2></div>${['Profit','Wins','Pts/unit','Used'].map((k,j)=>`<div>${k}<b>${[r.total,pct(r.rate),r.eff.toFixed(2),pct(r.util)][j]}</b></div>`).join('')}</div><p>Won ${r.won} · Avg bid ${r.bid?.toFixed(2)??'—'} · Variance ${r.variance.toFixed(1)} · Legs ${r.legs.join(' / ')}</p></div>`).join('')}</div></section>
- <div class="grid equal"><section class="panel"><h3>Profit by opponent</h3>${rivals.map(r=>perf(r,pairs.filter(p=>p[0].players[1]===r))).join('')}<h3>Profit by seed</h3>${seeds(base,runs).map(s=>perf(s,pairs.filter(p=>p[0].seed===s))).join('')}</section>
+ <div class="grid equal"><section class="panel"><h3>Profit by opponent</h3><p>Y − X · Best vs ${edges[0].name} ${delta(edges[0].d)} · Worst vs ${edges[2].name} ${delta(edges[2].d)}</p>${rivals.map(r=>perf(r,pairs.filter(p=>p[0].players[1]===r),'rival')).join('')}<h3>Profit by seed</h3>${seeds(base,runs).map(s=>perf(s,pairs.filter(p=>p[0].seed===s),'seed')).join('')}</section>
  <section class="panel"><h3>${changes.length} changed orders<span class="spacer"></span><span class="c0">${changes.filter(c=>c.d>0).length} improved</span> <span class="c1">${changes.filter(c=>c.d<0).length} regressed</span></h3>
  ${chosen?[chosen.e,chosen.f].map((e,i)=>`<p class="c${i}">${btn('inspect:'+i,'Open '+[x,y][i]+' ↗')} Bid ${bid(e.bids[0])} vs ${bid(e.bids[1])} · ${e.reasons[0]} · ${e.winner<0?'Unclaimed':pairs[chosen.p][i].players[e.winner]+' +'+e.profit}</p>`).join(''):'No outcomes changed.'}
  <div class="changes">${changes.map((c,i)=>btn('change:'+i,`<span>${label(c.i)}</span>${pairs[c.p][0].players[1]} · ${pairs[c.p][0].seed}<b>${gain(c.e)} → ${gain(c.f)}</b><strong class="c${+(c.d<0)}">${delta(c.d)}</strong>`,'Inspect change',selected===i?'chosen':'')).join('')}</div></section></div>`
@@ -187,11 +189,15 @@ function developer(){
  <h3>Strategy DNA · ${stressName}</h3>${dna(ms).map((v,i)=>`<div class="perf"><span>${['Aggression','Efficiency','Conservation','Selectivity','Adaptation','Consistency'][i]}</span><div class="c0"><i style="width:${pct(v)}"></i></div>${pct(v)}</div>`).join('')}
  <h3>Mean profit by opponent</h3>${names.filter(p=>p!==stressName).map(p=>p+' '+stats(seeds(stressBase,stressN).map(s=>simulate(s,[stressName,p]))).avg.toFixed(1)).join(' · ')}</section></div>`
 }
+function profile(name       ){
+ const row=league.rows.find(r=>r.name===name) ?? {wins:0,draws:0,losses:0,eff:0}
+ return `League · ${row.wins}W ${row.draws}D ${row.losses}L · ${row.eff.toFixed(2)} pts/unit`
+}
 function showGuide(guide        ){
  const dialog=$('dialog')                     ;
  dialog.onclose=()=>dialog.replaceChildren()
  dialog.innerHTML=`<h2 id="dialogTitle">${guide?'Bot guide':'How to play'}${btn('close',icon('close'),'Close')}</h2>`+
- (guide?names.map((name,i)=>`<div class="decision">${mech(name,i%2,'help'+i)}<div><b>${name}</b> · ${roles[names.indexOf(name)]||bots[name].style}<p>${guides[i]||bots[name].insight}</p></div></div>`).join(''):
+ (guide?names.map((name,i)=>`<div class="decision">${mech(name,i%2,'help'+i)}<div><b>${name}</b> · ${roles[names.indexOf(name)]||bots[name].style}<p>${guides[i]||bots[name].insight}</p>${profile(name)}</div></div>`).join(''):
  `<h3>Set up a duel</h3><p>Pick two bots and a seed, then start the duel. The bots bid automatically. Reuse a seed to compare strategies on the same orders.</p>
  <h3>Win the most profit</h3><p>The lowest valid bid wins. A bid must exceed cost (3 × load) and cannot exceed the ceiling. Seat 1 wins ties. Only the winner spends capacity and earns the bid minus cost.</p>
  <h3>Watch both legs</h3><p>After 30 orders, seats swap, capacity resets to 24, and the same orders repeat. Scores carry over. Select an auction in the feed to test a different bid in Replay.</p>
@@ -298,17 +304,24 @@ async function act(action       ){
  case 'pair':filterPair=arg.split(',').map(i=>names[+i]);render();$('.matches').scrollIntoView({block:'center'});return
  case 'clear':filterPair=[];break
  case 'match':return openMatch(league.matches[n])
- case 'group':{
+ case 'seed':case 'rival':{
   const first=comparison.pairs[n][0]
-  const index=comparison.changes.findIndex(c=>c.p===n)
-  if(index<0){notify('No changes for '+first.seed+' vs '+first.players[1]);return}
+  const index=comparison.changes.findIndex(c=>{
+    const m=comparison.pairs[c.p][0]
+    return key==='seed'?first.seed===m.seed:first.players[1]===m.players[1]
+  })
+  if(index<0){notify('No changed outcomes in this group');return}
   selected=index;render();$('.changes .chosen').scrollIntoView({block:'nearest'});return
+ }
+ case 'trial':{
+   log=await record(base,[[x,y][n],opponent],[[tx,ty][n]])
+   remember();page=0;pos=0;window.scrollTo(0,0);playing=true;schedule();break
  }
  case 'metrics':return downloadData('paired',{x,y,tx,ty,seeds:seeds(base,runs),...comparison})
  case 'tune':return downloadData('strategy',{name:[x,y][n],t:[tx,ty][n]})
  case 'save':{
   if(library.length>=40)throw Error('40 saved versions. Export settings as JSON.')
-  library.push({name:[x,y][n],t:[tx,ty][n]});save('library',library);labOpen=true;notify('Saved version #'+library.length);break
+  library.push({name:[x,y][n],t:[tx,ty][n]});labOpen=true;notify(save('library',library)?'Saved version #'+library.length:'Stored in memory only. Export JSON before closing.');break
  }
  case 'defaults':if(n)ty=standard;else tx=standard;labOpen=true;recalc();break
  case 'compare':{
@@ -329,9 +342,7 @@ async function act(action       ){
  }
  case 'stressMatch':return openMatch(simulate(seeds(stressBase,stressN)[n],[stressName,stressRival]))
  case 'export':{
-  const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob([exportDuelLog(log)],{type:'application/json'}))
-  a.download='duel-'+log.hash.slice(0,12)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return
+  return downloadData('duel-'+log.hash.slice(0,12),log)
  }
  }
  render()
@@ -385,6 +396,7 @@ document.addEventListener('pointermove',ev=>{
 document.addEventListener('change',async ev=>{
  const t=ev.target                    ;
  try{
+ if(t.id==='opponent'){opponent=t.value;return}
  if(t.closest('#lab')||t.id==='x'||t.id==='y'){
    const i=Number(t.id.slice(-1))
    if(t.id.startsWith('load')){

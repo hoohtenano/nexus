@@ -415,3 +415,4 @@ kbd{background:#24324a;border:1px solid #415475;padding:3px;border-radius:4px;li
 }
 @media(max-width:780px){.config [data-act=help]{display:none}}
 @media(max-width:520px){.decision .mech{width:48px;min-width:48px}.decision p{font-size:13px}}
+@media(max-width:620px){.stamp small{width:53px;letter-spacing:0;white-space:nowrap}}
