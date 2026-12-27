@@ -16,6 +16,12 @@ Open **game/index.html** directly in desktop Chrome. No server, build, sign-in o
 2. Delivery costs three points per unit. Offer an integer strictly above cost and at most the ceiling, or pass. An unaffordable load cannot win. The lowest eligible offer wins, with ties awarded to seat 1. No eligible offer leaves the load unclaimed.
 3. Only the winner consumes the load and earns its own price minus cost. Scores accumulate across both legs. The order stream repeats with fresh capacity and reversed seats. Equal totals draw.
 
+## Interface
+
+Open the question mark for the rules and keyboard shortcuts. Bot guide lists the nine strategies. Editing duel setup or a hypothetical bid pauses playback. Hover over the played part of the chart to read both scores at an order. On narrow screens, the replay timeline uses one row per leg. The standings table can scroll sideways.
+
+After building, run `node standalone.mjs` to create a single offline HTML file with the game, styles and portrait atlas embedded. Local file storage can differ by path. Export important replays before switching files.
+
 ## Analyze
 
 - **Replay Lab** opens from the auction feed, league, version comparison or history. The 60 bars encode profit, with a minimum height for zero. Choose a bar to inspect bids and capacities. Leave the alternative price blank to pass. This runs a separate simulation from the original seed with that one override. The final difference measures the opportunity cost under that scenario.
@@ -39,7 +45,7 @@ Use a new identity for each behavior change. Never use globals, the clock or Mat
 
 ## Replay format and architecture
 
-src/duel.ts contains the pure simulation and verification. src/analytics.ts builds paired trials and standings. src/art.ts draws locally authored SVG. src/app.ts handles storage, controls, optional Web Audio and rendering. The committed game/*.js files are classic scripts generated from TypeScript for local-file compatibility. There are no runtime packages.
+src/duel.ts contains the pure simulation and verification. src/analytics.ts builds paired trials and standings. src/art.ts draws the SVG interface and selects portraits from the AI-generated local atlas in game/assets/roster.png. src/app.ts handles storage, controls, optional Web Audio and rendering. The committed game/*.js files are classic scripts generated from TypeScript for local-file compatibility. There are no runtime packages.
 
 Schema 1, delivery-1.0 logs include the seed, ordered identities and versions, all 60 events (zero-based player and order indices, winner −1 for unclaimed), leg scores, totals, winner and hash. Orders use a 32-bit FNV-style seed fold over UTF-16 code units and Mulberry32. Bot streams are keyed separately by seed, identity and order within the leg. No clock or playback state enters a record. The SHA-256 input is compact UTF-8 JSON with recursively sorted object keys and preserved array order, excluding the hash field. The UI displays the first 12 hexadecimal characters. Import reruns the entire duel, checks the full canonical record and rejects unknown identities, versions, fields or altered events. This verifies consistency, not authorship.
 

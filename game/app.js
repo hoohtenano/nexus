@@ -1,8 +1,8 @@
-const $=(s       )=>document.querySelector(s)               
+const $=(s       )=>document.querySelector(s)               ;
 const value=(id       )=>($(id)                    ).value
 const read=(k       ,d    )=>{try{return JSON.parse(localStorage.getItem('nexus.'+k)??'null')??d}catch{return d}}
 const save=(k       ,d    )=>{try{localStorage.setItem('nexus.'+k,JSON.stringify(d))}catch{}}
-const pages=['Live Arena','Replay Lab','Global League','Strategy Evolution','Developer Hub']
+const pages=['Arena','Replay','League','Evolution','Developer']
 const marks=['arena','replay','league','evolve','dev']
 let page=0,pos=10,playing=false,timer=0,audioOn=read('sound',false),speed=read('speed',1)
 let log     ,historyList       =[],toastTimer=0,context             
@@ -17,7 +17,7 @@ const label=(n       )=>'L'+(1+Math.floor(n/30))+' / '+pad(n%30+1)
 const bid=(b    )=>b??'Pass'
 const btn=(id       ,text       ,title='',cls='')=>`<button data-act="${id}" class="${cls}" ${title?'title="'+title+'" aria-label="'+title+'"':''}>${text}</button>`
 const select=(id       ,options      ,v    ,aria=id)=>`<select id="${id}" aria-label="${aria}">${options.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`
-const seedField=(s       )=>`<label>Seed <input id="seed" maxlength="28" value="${s}"></label>`
+const seedField=(s       )=>`<label>Seed <input id="seed" maxlength="32" value="${s}"></label>`
 function notify(message       ){
  $('#toast').textContent=message
  clearTimeout(toastTimer)
@@ -38,51 +38,53 @@ function remember(){
  save('history',historyList.map(({players,seed,hash})=>({players,seed,hash})))
 }
 function head(){
- $('header').innerHTML=`<div class="wrap"><div class="brand"><i></i><div>BOT<span>ARENA</span><small>NEXUS PROTOCOL</small></div></div><nav>${pages.map((p,i)=>btn('page:'+i,icon(marks[i])+p,'',i===page?'active':'')).join('')}</nav>${btn('audio',icon(audioOn?'sound':'mute'),audioOn?'Mute effects':'Enable effects')}</div>`
+ $('header').innerHTML=`<div class="wrap"><div class="brand"><i></i><div>BOT<span>ARENA</span><small>NEXUS PROTOCOL</small></div></div><nav>${pages.map((p,i)=>btn('page:'+i,icon(marks[i])+'<span>'+p+'</span>','',i===page?'active':'')).join('')}</nav><div class="tools">${btn('help',icon('help'),'How to play')}${btn('audio',icon(audioOn?'sound':'mute'),audioOn?'Mute effects':'Enable effects')}</div></div>`
 }
 function chart(m      ,n       ){
  const max=Math.max(5,...m.events[n].totals),X=(i       )=>32+(i+1)*10,Y=(v       )=>111-v*96/max
- return `<svg class="chart" viewBox="0 0 650 137" role="img" aria-label="Cumulative profit, both players">
+ return `<div class="plot"><svg class="chart" viewBox="0 0 650 137" role="img" aria-label="Cumulative profit, both players">
  ${[0,.5,1].map(k=>`<path d="M32 ${Y(max*k)}H632" stroke="#283449"/><text x="0" y="${Y(max*k)+4}">${Math.round(max*k)}</text>`).join('')}
  <path stroke="#7689aa" stroke-dasharray="4 5" d="M332 5v109"/>
  ${[0,10,20,30,40,50,60].map(i=>`<text x="${X(i-1)-6}" y="133">${i}</text>`).join('')}
- ${[1,0].map(i=>`<g class="c${i}"><path fill="none" stroke="currentColor" stroke-width="3" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}"/><circle cx="${X(n)}" cy="${Y(m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg>`
+ ${[1,0].map(i=>`<g class="c${i}"><defs><linearGradient id="fade${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+ <path id="curve${i}" fill="none" stroke="currentColor" stroke-width="3" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}"/>
+ <path fill="url(#fade${i})" d="M32 111${m.events.slice(0,n+1).map(e=>'H'+X(e.index)+'V'+Y(e.totals[i])).join('')}V111Z"/><circle cx="${X(n)}" cy="${Y(m.events[n].totals[i])}" r="4" fill="currentColor"/></g>`).join('')}</svg><output hidden></output></div>`
 }
 function config(){
- return `<div class="bar config"><div class="c0">${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="c1">${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span><span class="mono" title="${log.hash}">SHA-256 <strong>${log.hash.slice(0,12)}</strong></span></div>`
+ return `<div class="bar config" data-match="${log.hash}" data-page="${page}"><div class="pick c0">${mech(log.players[0],0,'pick0')}${select('a',names,log.players[0],'Bot A')}</div><b>VS</b><div class="pick c1">${mech(log.players[1],1,'pick1')}${select('b',names,log.players[1],'Bot B')}</div>${seedField(log.seed)}${btn('dice',icon('dice'),'Random seed')}${btn('start','Start duel '+icon('play'),'','primary')}<span class="spacer"></span>${btn('guide',icon('book')+'Bot guide')}</div>`
 }
 function controls(){
- return `<div class="controls bar">${btn('reset',icon('reset'),'Restart at order 1 (R)')}${btn('prev',icon('prev'),'Previous order (←)')}${btn('play',icon(playing?'pause':'play'),playing?'Pause (Space)':'Play (Space)','primary')}${btn('next',icon('next'),'Next order (→)')}
- <strong>Leg ${1+Math.floor(pos/30)}/2</strong><input type="range" aria-label="Jump to order" id="scrub" min="0" max="59" value="${pos}"><b>${pad(pos+1)} / 60</b>${select('speed',['0.5×','1×','2×','4×'],speed+'×','Playback speed')}</div>`
+ return `<div class="controls bar"><span class="status ${playing?'running':''}">${playing?'Playing':pos===59?'Finished':'Paused'}</span>${btn('reset',icon('reset'),'Restart at order 1 (R)')}${btn('prev',icon('prev'),'Previous order (←)')}${btn('play',icon(playing?'pause':'play'),playing?'Pause (Space)':'Play (Space)','primary')}${btn('next',icon('next'),'Next order (→)')}
+ <strong>Leg ${1+Math.floor(pos/30)}/2</strong><input type="range" aria-label="Jump to order" id="scrub" min="0" max="59" value="${pos}" style="--played:${pct(pos/59)}"><b>${pad(pos+1)} / 60</b>${select('speed',['0.5×','1×','2×','4×'],speed+'×','Playback speed')}</div>`
 }
 function side(i       ,e     ){
  const name=log.players[i]
  return `<div class="team c${i} ${e.winner===i?'won':''}"><div class="portrait">${mech(name,i,'hero'+i)}</div><div class="readout">
- <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1>
+ <small>SEAT ${e.priority===i?'01 · PRIORITY':'02'}</small><h1>${name}</h1><div class="style">${bots[name].style}</div>
  <div class="score">${pad(e.totals[i])} <small>PTS</small></div>
  <div class="capacity">Capacity <b>${e.after[i]} / 24</b></div><div class="meter"><i style="width:${pct(e.after[i]/24)}"></i></div>
- </div><div class="bid">BID <strong>${bid(e.bids[i])}</strong> ${e.winner===i?'<b>+'+e.profit+' PTS</b>':''}</div></div>`
+ </div><div class="bid"><span>Bid</span> <strong>${bid(e.bids[i])}</strong> ${e.winner===i?'<b>+'+e.profit+' PTS</b>':''}</div></div>`
 }
 function outcome(e     ){
  return e.winner<0?'Unclaimed · '+(e.ceiling<=3*e.size?'Ceiling ≤ cost':'No eligible bid'):log.players[e.winner]+' wins · '+e.reasons[e.winner]
 }
 function live(e     ){
  return config()+`<section class="arena panel">${runway()}${side(0,e)}${side(1,e)}
- <div class="order"><small>LEG 0${e.priority+1}　 /　 ORDER ${pad(pos%30+1)} OF 30</small>
+ <div class="order"><small>LEG 0${e.priority+1} <em>/</em> ORDER ${pad(pos%30+1)}</small>
  <div class="crate">${cargo()}</div><div class="spec">${['Load','Cost','Ceiling'].map((s,i)=>`<div>${s}<b>${[e.size,e.size*3,e.ceiling][i]}</b></div>`).join('')}</div></div>
- <div class="result c${e.winner}">${outcome(e)}</div>
- ${pos===59?`<div class="victory"><small>DUEL COMPLETE</small><h1>${log.winner<0?'Draw':log.players[log.winner]+' wins'}</h1>${log.players.join(' vs ')} · ${log.totals.join(' – ')}<p>Leg 1　${log.legs[0].join(' : ')}　 /　 Leg 2　${log.legs[1].join(' : ')}</p>${btn('page:1','Inspect final order')}${btn('reset','Restart','','primary')}</div>`:''}</section>`+controls()+`<div class="grid"><section class="panel"><h3>${icon('line')}Score progression <span class="spacer"></span>${legend()}</h3>${chart(log,pos)}</section><section class="panel"><h3>${icon('list')}Auction feed<span class="spacer"></span>${btn('page:1','Replay Lab →')}</h3>${log.events.slice(Math.max(0,pos-3),pos+1).reverse().map(f=>btn('turn:'+f.index,`<span>${label(f.index)}</span><b class="c${f.winner}">${log.players[f.winner]??'Unclaimed'}</b><span>${bid(f.bids[0])} / ${bid(f.bids[1])}</span><strong>+${f.profit}</strong>`,'Inspect order','feed')).join('')}</section></div><p class="foot">Lowest valid bid wins · Profit = bid − 3 × load · Seat 1 breaks ties · Capacity resets when seats swap</p>`
+ <div class="result c${e.winner}">${e.winner>=0?icon('league'):''}${outcome(e)}</div>
+ ${pos===59?`<div class="victory"><small>DUEL COMPLETE</small><h1>${log.winner<0?'Draw':log.players[log.winner]+' wins'}</h1>${log.players.join(' vs ')} · ${log.totals.join(' – ')}<p>Leg 1　${log.legs[0].join(' : ')}　 /　 Leg 2　${log.legs[1].join(' : ')}</p>${btn('page:1','Inspect final order')}${btn('reset','Restart','','primary')}</div>`:''}</section>`+controls()+`<div class="grid"><section class="panel"><h3>${icon('line')}Score progression <span class="spacer"></span>${legend()}</h3>${chart(log,pos)}</section><section class="panel"><h3>${icon('list')}Auction feed<span class="spacer"></span>${btn('page:1','Replay Lab →')}</h3><div class="feed labels"><span>Leg / Order</span><span>Winner</span><span>Bids A / B</span><span>Profit</span></div>${log.events.slice(Math.max(0,pos-3),pos+1).reverse().map(f=>btn('turn:'+f.index,`<span>${label(f.index)}</span><b class="c${f.winner}">${log.players[f.winner]??'Unclaimed'}</b><span>${bid(f.bids[0])} / ${bid(f.bids[1])}</span><strong>+${f.profit}</strong>`,label(f.index)+' · '+outcome(f)+' · inspect order','feed')).join('')}</section></div><p class="foot">Lowest valid bid wins · Profit = bid − 3 × load · Seat 1 breaks ties · Capacity resets when seats swap</p>`
 }
 function legend(){return log.players.map((p,i)=>`<span class="c${i}">● ${p}</span>`).join('')}
 function replay(e     ){
  return `<div class="bar"><h2>Replay Lab</h2><select id="history" aria-label="Duel history">${historyList.map((m,i)=>`<option value="${i}" ${m.hash===log.hash?'selected':''}>${m.players.join(' vs ')} · ${m.seed} · ${m.hash.slice(0,6)}</option>`).join('')}</select><span class="spacer"></span>Seed <b>${log.seed}</b><strong class="mono">${log.hash.slice(0,12)}</strong>${btn('verify',icon('check')+'Verify')}</div>
  <details><summary>Reproduce from seed and bots</summary>${config()}</details>
- <section class="panel"><h3>Decision timeline <span class="spacer"></span>Bar height = profit　 /　 ${legend()}</h3><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`<i style="height:${5+f.profit*3}px"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}</section>
- <div class="grid equal"><section class="panel"><h3>Order ${pad(pos%30+1)} · Leg ${1+e.priority}<span class="spacer"></span>Load ${e.size}　 Cost ${e.size*3}　 Ceiling ${e.ceiling}</h3>
+ <section class="panel"><h3>Decision timeline <span class="spacer"></span><span>Height = profit</span> ${legend()}</h3><div class="legLabels"><span>Leg 1 · ${log.players[0]} has priority</span><span>Leg 2 · ${log.players[1]} has priority</span></div><div class="timeline">${log.events.map(f=>btn('turn:'+f.index,`<i style="height:${(5+f.profit*3)*100/87}%"></i>`,label(f.index)+' · '+outcome(f)+' +'+f.profit,'c'+f.winner+(f.index===pos?' chosen':''))).join('')}</div>${controls()}</section>
+ <div class="grid equal"><section class="panel"><h3>Order ${pad(pos%30+1)} · Leg ${1+e.priority}<span class="spacer"></span><span>Load ${e.size}　 Cost ${e.size*3}　 Ceiling ${e.ceiling}</span></h3>
  ${log.players.map((p,i)=>`<div class="decision c${i}">${mech(p,i,'rep'+i)}<div><b>${p} · Seat ${e.priority===i?1:2} · Bid ${bid(e.bids[i])}</b><p>${e.reasons[i]} · Capacity ${e.before[i]} → ${e.after[i]}</p>${bots[p].insight}</div></div>`).join('')}
  <h3 class="c${e.winner}">${outcome(e)} ${e.winner>=0?' · '+e.bids[e.winner]+' − '+3*e.size+' = +'+e.profit:''}</h3></section>
  <section class="panel"><h3>Running score <span class="spacer"></span>${e.totals.join('　/　')}</h3>${chart(log,pos)}<h3>What if? · Opportunity cost</h3>
- <div class="bar">${select('who',['A · '+log.players[0],'B · '+log.players[1]],(e.winner===1?'B · ':'A · ')+log.players[+(e.winner===1)])}<input id="alt" placeholder="Pass" type="number" aria-label="Alternative bid, blank to pass">${btn('what','Simulate','','primary')}</div><p id="whatResult">Leave blank to pass and reprice future orders. Recorded totals stay fixed.</p></section></div>`
+ <div class="bar">${select('who',['A · '+log.players[0],'B · '+log.players[1]],(e.winner===1?'B · ':'A · ')+log.players[+(e.winner===1)])}<input id="alt" placeholder="Pass" type="number" aria-label="Alternative bid, blank to pass">${btn('what','Simulate','','primary')}</div><p id="whatResult" role="status">Leave blank to pass and reprice future orders. Recorded totals stay fixed.</p></section></div>`
 }
 function leagueView(){
  const keys=['name','wins','draws','losses','points','avg','total','rate']
@@ -136,10 +138,35 @@ function developer(){
  <h3>Strategy DNA · ${stressName}</h3>${dna(ms).map((v,i)=>`<div class="perf"><span>${['Aggression','Efficiency','Conservation','Selectivity','Adaptation','Consistency'][i]}</span><div class="c0"><i style="width:${pct(v)}"></i></div>${pct(v)}</div>`).join('')}
  <h3>Mean profit by opponent</h3>${names.filter(p=>p!==stressName).map(p=>p+' '+stats(seeds(stressBase,stressN).map(s=>simulate(s,[stressName,p]))).avg.toFixed(1)).join(' · ')}</section></div>`
 }
+function showGuide(guide        ){
+ const dialog=$('dialog')                     ;
+ dialog.onclose=()=>dialog.replaceChildren()
+ dialog.innerHTML=`<h2 id="dialogTitle">${guide?'Bot guide':'How to play'}${btn('close',icon('close'),'Close')}</h2>`+
+ (guide?names.map((name,i)=>`<div class="decision">${mech(name,i%2,'help'+i)}<div><b>${name}</b> · ${bots[name].style}<p>${bots[name].insight}</p></div></div>`).join(''):
+ `<h3>Set up a duel</h3><p>Pick two bots and a seed, then start the duel. The bots bid automatically. Reuse a seed to compare strategies on the same orders.</p>
+ <h3>Win the most profit</h3><p>The lowest valid bid wins. A bid must exceed cost (3 × load) and cannot exceed the ceiling. Seat 1 wins ties. Only the winner spends capacity and earns the bid minus cost.</p>
+ <h3>Watch both legs</h3><p>After 30 orders, seats swap, capacity resets to 24, and the same orders repeat. Scores carry over. Select an auction in the feed to test a different bid in Replay.</p>
+ <h3>Keyboard controls</h3><p><kbd>Space</kbd> Play or pause　 <kbd>←</kbd> <kbd>→</kbd> Step　 <kbd>R</kbd> Restart</p>${btn('guide',icon('book')+'Bot guide')}`)
+ if(!dialog.open)dialog.showModal()
+ else dialog.querySelector('button')?.focus()
+ dialog.scrollTop=0
+}
 function render(){
+ const focused=document.activeElement               ;
+ const action=focused?.dataset.act
+ const configForm=document.querySelector('.config')
+ const keepConfig=configForm?.dataset?.match===log.hash && configForm?.dataset?.page===String(page)
+ const expanded=keepConfig && configForm?.closest('details')?.open
+
  head()
  const e=log.events[pos]
  $('main').innerHTML=[()=>live(e),()=>replay(e),leagueView,evolve,developer][page]()
+ if(keepConfig){
+   $('.config').replaceWith(configForm )
+   if(expanded)configForm .closest('details') .open=true
+ }
+ const target=action?Array.from(document.querySelectorAll('button[data-act]')).find(b=>(b               ).dataset.act===action):focused?.id?document.getElementById(focused.id):null
+ if(target && target!==focused)(target               ).focus({preventScroll:true})
 }
 function stop(){playing=false;clearTimeout(timer)}
 function step(n       ){
@@ -152,11 +179,20 @@ function schedule(){
  if(playing)timer=window.setTimeout(()=>{step(pos+1);beep();schedule()},1600/speed)
 }
 async function openMatch(m      ,n=0){
- log=await record(m.seed,m.players);remember();page=1;step(n)
+ log=await record(m.seed,m.players);remember();page=1;window.scrollTo(0,0);step(n)
 }
 async function act(action       ){
  const [key,arg]=action.split(':'),n=Number(arg)
- if(key==='audio'){audioOn=!audioOn;save('sound',audioOn);beep();head();return}
+ if(key==='close'){($('dialog')                     ).close();return}
+ if(key==='guide'||key==='help'){pauseForEdit();showGuide(key==='guide');return}
+ if(key==='audio'){
+   audioOn=!audioOn;save('sound',audioOn);beep()
+   const button=$('[data-act="audio"]')
+   button.title=audioOn?'Mute effects':'Enable effects'
+   button.setAttribute('aria-label',button.title)
+   button.innerHTML=icon(audioOn?'sound':'mute')
+   return
+ }
  if(key==='dice'){($('#seed')                    ).value=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();return}
  if(key==='play'){
    if(playing)stop()
@@ -170,7 +206,7 @@ async function act(action       ){
  case 'reset':pos=0;break
  case 'prev':return step(pos-1)
  case 'next':step(pos+1);beep();return
- case 'turn':page=1;return step(n)
+ case 'turn':if(page!==1)window.scrollTo(0,0);page=1;return step(n)
  case 'verify':await importDuelLog(exportDuelLog(log));notify('Verified · all 60 events and SHA-256 match');break
  case 'what':{
   const side=($('#who')                     ).selectedIndex
@@ -218,8 +254,47 @@ document.addEventListener('click',ev=>{
  const button=(ev.target           ).closest('button')
  if(button)act(button.dataset.act ).catch(fail)
 })
+function pauseForEdit(){
+ if(!playing)return
+ stop()
+ const play=$('[data-act="play"]')
+ play.title='Play (Space)'
+ play.setAttribute('aria-label',play.title)
+ play.innerHTML=icon('play')
+ $('.status').classList.remove('running')
+ $('.status').textContent='Paused'
+}
+document.addEventListener('focusin',ev=>{
+ if((ev.target           ).matches('.config input,.config select,#alt,#who,#history,#scrub'))pauseForEdit()
+})
+document.addEventListener('pointerdown',ev=>{
+ if((ev.target           ).closest('.config,#scrub,#history,#who,#alt'))pauseForEdit()
+})
+document.addEventListener('input',ev=>{
+ const t=ev.target                    ;
+ if(t.id==='a'||t.id==='b'){
+   const i=+(t.id==='b')
+   t.previousElementSibling .outerHTML=mech(t.value,i,'pick'+i)
+ }
+ if(t.id==='scrub'){
+   t.style.setProperty('--played',pct(+t.value/59))
+   $('.controls b').textContent=pad(+t.value+1)+' / 60'
+ }
+})
+document.addEventListener('pointermove',ev=>{
+ const plot=(ev.target           ).closest('.plot')
+ const tip=document.querySelector('.plot output')               ;
+ if(!tip)return
+ if(!plot){tip.hidden=true;return}
+ const box=plot.querySelector('svg') .getBoundingClientRect()
+ const n=Math.round(((ev.clientX-box.left)/box.width*650-32)/10)-1
+ tip.hidden=n<0||n>pos
+ if(tip.hidden)return
+ tip.textContent=label(n)+' · '+log.events[n].totals.join(' : ')
+ tip.style.left=Math.min(box.width-tip.offsetWidth,Math.max(0,ev.clientX-box.left-60))+'px'
+})
 document.addEventListener('change',async ev=>{
- const t=ev.target                    
+ const t=ev.target                    ;
  try{
  switch(t.id){
  case 'speed':speed=parseFloat(t.value);save('speed',speed);schedule();break
@@ -235,7 +310,7 @@ document.addEventListener('change',async ev=>{
  }catch(err){fail(err         )}
 })
 document.addEventListener('keydown',ev=>{
- if(page>1||ev.altKey||ev.metaKey||ev.ctrlKey||(ev.target           ).matches('input,select,textarea,summary,button'))return
+ if(($('dialog')                     ).open||page>1||ev.altKey||ev.metaKey||ev.ctrlKey||(ev.target           ).matches('input,select,textarea,summary,button'))return
  const a=({' ':'play',ArrowLeft:'prev',ArrowRight:'next',r:'reset'}                         )[ev.key]
  if(a){ev.preventDefault();act(a).catch(fail)}
 })

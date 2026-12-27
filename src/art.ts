@@ -1,4 +1,5 @@
 const icons:Record<string,string>={
+ help:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1",close:"M5 5l14 14M19 5 5 19",book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
  arena:'M3 4l5 1 12 13-2 2L5 8zM15 17l3-3M4 20l5-5M14 10l5-5 2-1-1 4-4 4M6 14l4 4',
  replay:'M3 11a9 9 0 1 1 2 7M3 4v7h7M10 8l6 4-6 4z',
  league:'M6 4h12v4q0 8-6 8T6 8zM6 6H2q0 7 5 7M18 6h4q0 7-5 7M12 16v4M7 21h10',
@@ -14,29 +15,9 @@ const icons:Record<string,string>={
 }
 function icon(k:string){return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`}
 function mech(name:string,side:number,id:string){
- const j=names.indexOf(name),c=side?'#ff762c':'#18e3ff',light=side?'#ffe6a6':'#ddffff'
- const crest=['56,79 20,0 81,54','42,93 36,26 79,55','37,91 10,51 78,65','55,73 6,5 43,86','45,92 50,24 74,50','56,82 8,34 72,66','44,89 19,14 78,71','45,82 28,28 76,60','45,90 12,8 80,58'][j]
- const poly=(pts:string,f:string,s='#071021')=>`<polygon points="${pts}" fill="${f}" stroke="${s}" stroke-width="1.4"/>`
- const steel='url(#s'+id+')',paint='url(#p'+id+')'
- const half=poly('112,143 62,148 13,167 0,211 112,219',steel)+poly('0,206 16,169 58,156 76,178 38,180 23,207',paint)+
- poly('15,196 26,179 59,171 36,186',light,c)+poly('40,210 66,178 112,198 112,225',steel)+
- poly(crest,paint)+poly('42,78 65,40 112,23 112,157 76,150 49,120',steel)+
- poly('43,72 62,46 99,33 85,69 55,93',paint)+poly('38,79 54,74 68,103 61,138 41,119',steel)+
- poly('41,92 47,88 56,112 50,123',c)+poly('58,84 112,92 112,151 78,132','#020917')+
- poly('54,82 78,56 98,69 112,98 92,95',steel)+
- poly(j%3===0?'62,92 111,102 111,115 75,109':j%3===1?'64,95 110,101 110,110 67,108':'61,90 109,104 103,114 79,110',c,c)+
- poly('68,96 105,104 98,108 77,104',light,light)+
- poly('56,103 77,116 100,121 91,149 68,139',paint)+poly('73,125 97,134 100,165 78,151',steel)+
- poly('84,127 112,114 112,171 96,165',steel)+
- [0,1,2].map(n=>`<path d="M96 ${136+n*7}l12 4" stroke="${n===0?c:'#040917'}" stroke-width="3"/>`).join('')
- return `<svg class="mech" viewBox="0 0 224 210" aria-label="${name} robot" role="img"><defs>
- <linearGradient id="s${id}" x2=".4" y2="1"><stop stop-color="#dceafa"/><stop offset=".22" stop-color="#60728b"/><stop offset=".52" stop-color="#25354c"/><stop offset="1" stop-color="#080f20"/></linearGradient>
- <linearGradient id="p${id}" x2=".6" y2="1"><stop stop-color="${light}"/><stop offset=".32" stop-color="${c}"/><stop offset="1" stop-color="#121e30"/></linearGradient></defs>
- <g>${half}</g><g transform="translate(224 0) scale(-1 1)">${half}</g>
- ${poly('86,42 112,19 138,42 127,79 112,98 97,79',steel)}
- ${poly('101,44 112,31 123,44 112,76',paint)}
- ${j%2?poly('79,63 112,73 145,63 112,95',paint):''}
- <path d="M67 100l33 7m24 0 33-7" stroke="${light}" stroke-width="4" style="filter:drop-shadow(0 0 6px ${c})"/></svg>`
+ const j=['Blitz','Titan','Oracle','Chaos','Sentinel','Phantom','Quantum','Nexus I','Nexus II'].indexOf(name)
+ const index=j<0?0:j
+ return `<span aria-hidden="true" class="mech bot${side}" style="background-position:${index%3*50}% ${Math.floor(index/3)*50}%"></span>`
 }
 function cargo(){
  return `<svg viewBox="0 0 160 168" class="cargo" aria-label="Delivery container" role="img"><defs>

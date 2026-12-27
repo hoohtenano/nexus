@@ -30,7 +30,12 @@ try{
  }
  await page.waitForSelector('.arena')
  await snap('01-arena')
- for(const [i,name,selector] of [[1,'02-replay','.decision'],[2,'03-league','.matrix'],[3,'04-evolution','.changes']]){
+ assert.equal(await page.locator('.chart > g > path[stroke]').count(),2)
+ await click('help')
+ await page.click('dialog [data-act="guide"]')
+ assert.equal(await page.locator('dialog .decision').count(),9)
+ await page.keyboard.press('Escape')
+ for(const [i,name,selector] of [[1,'02-replay','main .decision'],[2,'03-league','.matrix'],[3,'04-evolution','.changes']]){
    await page.evaluate(i=>document.querySelectorAll('nav button')[i].click(),i)
    if(!await page.locator(selector).count()){
      console.error('Navigation failure',name,await page.innerText('#toast'))
@@ -66,6 +71,14 @@ try{
  await page.setViewportSize({width:390,height:844})
  await click('page:0')
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+ await click('play')
+ await page.fill('#seed','EDITED')
+ assert.equal(await page.textContent('.status'),'Paused')
+ await click('next')
+ assert.equal(await page.inputValue('#seed'),'EDITED')
+ await click('page:1')
+ await click('turn:56')
+ assert.equal(await page.inputValue('#scrub'),'56')
  assert.deepEqual(errors,[])
  console.log('PASS offline file UI',browser.version())
 }catch(e){console.error(e);process.exitCode=1}finally{await browser.close()}
